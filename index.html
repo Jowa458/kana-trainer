@@ -71,6 +71,11 @@
   .pstamp { position:absolute; inset:0; display:grid; place-items:center; color:var(--res); opacity:.3; pointer-events:none; } .pstamp svg { width:80%; height:80%; fill:none; stroke:currentColor; stroke-width:9; stroke-linecap:round; stroke-linejoin:round; animation:stamp .28s cubic-bezier(.2,1.5,.4,1) both; }
   .vband { display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:10px; background:var(--res); color:#fff; font-size:16px; } .vband .vm svg { animation:stamp .28s both; }
   #zone.miss .fix { border:2px solid var(--res); }
+  .duo { display:grid; gap:10px; align-items:end; margin-top:12px; text-align:center; } .duo.h { grid-template-columns:1.9fr 1fr; } .duo.k { grid-template-columns:1fr 1.9fr; } .duo.one { grid-template-columns:min(210px, 60%); justify-content:center; }
+  .duo .order { margin:0; gap:4px; } .duo .order svg { width:100%; } .duo .order.two svg { width:calc(50% - 2px); } .duo small { display:block; margin-top:4px; font-size:14px; }
+  .duo .main { animation:grow .22s ease-out; } .duo .main svg { border:2px solid var(--route); } .duo .main small { font-weight:700; color:var(--route); }
+  .duo .mini { padding:0; border:0; background:none; min-height:0; } .duo .mini svg { opacity:.75; } .duo .mini small { color:var(--muted); text-decoration:underline; text-underline-offset:3px; } @keyframes grow { from { transform:scale(.7); opacity:.4; } }
+  .cell.pair { font-size:19px; white-space:nowrap; } .cell.pair i { font-style:normal; color:var(--route); margin-left:3px; } .g3 .cell.pair { font-size:17px; } .g3 .cell.pair i { margin-left:6px; }
   #mute { min-height:36px; padding:4px 10px; font-size:15px; }
   .want { font-size:14px; color:var(--sign-muted); margin-bottom:4px; } .want b { font-size:16px; color:#fff; background:#14212b; border-radius:6px; padding:2px 10px; margin-left:6px; } .miss .want { display:none; }
   .kana50 { display:grid; grid-template-columns:repeat(10, 1fr); gap:5px 4px; margin-bottom:7px; } .kana50 button { min-height:44px; padding:0; font-size:20px; border-radius:7px; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
@@ -180,7 +185,7 @@
 <script src="audio.js"></script>
 <script>
 'use strict';
-const VERSION = 'v9';
+const VERSION = 'v10';
 const { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, TYPES, SKILLS, MODES, Engine, tipFor, toKata, toHira, checkGlyph, checkWord, checkKana, LOOK, isSame, scriptTip } = Kana;
 const $ = s => document.querySelector(s), app = $('#app');
 const ja = (s, cls = '') => `<span lang="ja" class="${cls}">${s}</span>`;
@@ -817,8 +822,8 @@ function playRow(keys) {                                 // 整行依序唸，�
   step(0);
 }
 const roomHead = tab => '<div class="top"><h1>教室</h1><button id="home">回首頁</button></div><div class="seg wide">'
-  + [['h', '平假名'], ['k', '片假名'], ['look', '平片很像的']].map(([k, t]) => '<button data-s="' + k + '" class="' + (tab === k ? 'go' : '') + '">' + t + '</button>').join('') + '</div>';
-const roomNav = () => { on('#home', () => { playing++; speechStop(); home(); }); on('[data-s]', b => b.dataset.s === 'look' ? lookRoom() : chart(b.dataset.s)); };
+  + [['h', '平假名'], ['k', '片假名'], ['both', '對照'], ['look', '很像的']].map(([k, t]) => '<button data-s="' + k + '" class="' + (tab === k ? 'go' : '') + '">' + t + '</button>').join('') + '</div>';
+const roomNav = () => { on('#home', () => { playing++; speechStop(); home(); }); on('[data-s]', b => b.dataset.s === 'look' ? lookRoom() : b.dataset.s === 'both' ? bothRoom() : chart(b.dataset.s)); };
 /* 平假名、片假名長得像的字：並排，差別那一筆標色 */
 function lookRoom() {
   playing++;
@@ -833,10 +838,31 @@ function lookRoom() {
     + '<button class="go big" id="drill">練習分辨這些字</button>';
   roomNav(); on('[data-l]', b => lesson(b.dataset.l)); on('#drill', () => start('look')); scrollTo(0, 0);
 }
+const COL = { a: 1, i: 2, u: 3, e: 4, o: 5 };
+const colOf = k => ITEMS[k].romaji === 'n' ? 3 : COL[ITEMS[k].vowel];
+/* 點字發音，下方出現字卡入口 */
+function roomCells() {
+  on('[data-k]', b => {
+    const k = b.dataset.k, two = b.classList.contains('pair'); playRow([k]);
+    $('#bar').hidden = false; $('#bar').innerHTML = '<span>' + ja('<b>' + k + (two ? ' ' + toKata(k) : '') + '</b>') + ' ' + ITEMS[k].romaji + '</span><button class="go" id="open">字卡：筆順、描寫</button>';
+    on('#open', () => lesson(k));
+  });
+  on('[data-r]', b => { const [g, i] = b.dataset.r.split(','); playRow(TABLE[g][i]); });
+}
+/* 平假名、片假名放在同一格對照 */
+function bothRoom() {
+  playing++;
+  app.innerHTML = roomHead('both') + '<p class="muted">每格左邊是平假名，右邊是片假名。點字聽發音，點 ▶ 聽整行。</p>'
+    + '<div>' + Object.keys(GROUPS).filter(g => g[0] === 'h').map(g => { const y = g.endsWith('yoon'); return '<h2>' + GROUPS[g].slice(4) + '</h2><div class="grid ' + (y ? 'g3' : '') + '">'
+      + TABLE[g].map((row, i) => row.map(k => '<button class="cell pair" ' + (y ? '' : 'style="grid-column:' + colOf(k) + '"') + ' data-k="' + k + '" aria-label="' + k + ' ' + toKata(k) + ' ' + ITEMS[k].romaji + '"><span lang="ja">' + k + '<i>' + toKata(k) + '</i></span><small>' + ITEMS[k].romaji + '</small></button>').join('')
+        + '<button class="play" data-r="' + g + ',' + i + '" aria-label="播放這一行">▶</button>').join('') + '</div>'; }).join('') + '</div>'
+    + '<p class="muted">外來語音只有片假名，請看「片假名」那一頁。</p><div id="bar" hidden></div>';
+  roomNav(); roomCells(); scrollTo(0, 0);
+}
 function chart(script) {
   playing++;
-  const groups = Object.keys(GROUPS).filter(g => g[0] === script), col = { a: 1, i: 2, u: 3, e: 4, o: 5 };
-  const cell = (k, small) => { const s = engine.overall(k); return '<button class="cell lv' + lv(s) + '" ' + (small ? '' : 'style="grid-column:' + (ITEMS[k].romaji === 'n' ? 3 : col[ITEMS[k].vowel]) + '"') + ' data-k="' + k + '" aria-label="' + k + ' ' + ITEMS[k].romaji + ' ' + LV[lv(s)] + '">' + ja(k) + '<small>' + ITEMS[k].romaji + '</small></button>'; };
+  const groups = Object.keys(GROUPS).filter(g => g[0] === script);
+  const cell = (k, small) => { const s = engine.overall(k); return '<button class="cell lv' + lv(s) + '" ' + (small ? '' : 'style="grid-column:' + colOf(k) + '"') + ' data-k="' + k + '" aria-label="' + k + ' ' + ITEMS[k].romaji + ' ' + LV[lv(s)] + '">' + ja(k) + '<small>' + ITEMS[k].romaji + '</small></button>'; };
   app.innerHTML = roomHead(script)
     + '<p class="muted">點字聽發音，點 ▶ 聽整行。筆順和描寫在字卡裡。</p>'
     + '<div>' + groups.map(g => '<h2>' + GROUPS[g].slice(4) + (scopeNow().includes(g) ? '' : '（未加入練習）') + '</h2><div class="grid ' + (g.endsWith('yoon') ? 'g3' : '') + '">'
@@ -844,12 +870,7 @@ function chart(script) {
     + '<div><h2>顏色是你的熟練度</h2><div class="key" style="margin-bottom:12px">' + LV.map((n, i) => '<span class="lv' + i + '">' + n + '</span>').join('') + '</div>'
     + Object.entries(SKILLS).map(([k, n]) => { const a = skillAvg(k); return '<div class="skill"><span>' + n + '</span><div class="bar"><i style="width:' + pct(a.avg) + '%"></i></div><span>' + (a.seen ? pct(a.avg) + '%' : '—') + '</span></div>'; }).join('') + '</div><div id="bar" hidden></div>';
   roomNav();
-  on('[data-k]', b => {                                  // 點字直接發音，下方出現字卡入口
-    const k = b.dataset.k; playRow([k]);
-    $('#bar').hidden = false; $('#bar').innerHTML = '<span>' + ja('<b>' + k + '</b>') + ' ' + ITEMS[k].romaji + '</span><button class="go" id="open">字卡：筆順、描寫</button>';
-    on('#open', () => lesson(k));
-  });
-  on('[data-r]', b => { const [g, i] = b.dataset.r.split(','); playRow(TABLE[g][i]); });
+  roomCells();
   scrollTo(0, 0);
 }
 function lesson(k) {
@@ -860,10 +881,14 @@ function lesson(k) {
   const mix = Object.entries(st.x || {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
   const look = mix.length ? mix.map(m => m[0]) : [...(Kana.CONF[k] || [])].sort((a, b) => !!tipFor(k, b) - !!tipFor(k, a)).slice(0, 3);
   const words = Kana.WORDS.filter(w => w.t.includes(k)).sort((a, b) => a.t.length - b.t.length).slice(0, 3), cs = [...k];
+  const still = '<button class="mini" id="swap" aria-label="切換到' + (it.script === 'h' ? '片假名' : '平假名') + ' ' + other + '"><span class="order ' + (other.length > 1 ? 'two' : '') + '">'
+    + [...other].map(c => '<svg viewBox="0 0 109 109" aria-hidden="true">' + (STROKES[c] || []).map(d => '<path class="so-ink" d="' + d + '"/>').join('') + '</svg>').join('') + '</span><small>' + (it.script === 'h' ? '片假名' : '平假名') + '</small></button>';
+  const main = '<div class="main"><div id="so"></div><small>' + SCRIPT(k) + '</small></div>';
+  const duo = it.kind === 'ext' ? '<div class="duo one">' + main + '</div>' : '<div class="duo ' + it.script + '">' + (it.script === 'h' ? main + still : still + main) + '</div>';
   dlg.innerHTML = '<div class="row"><button id="prev" ' + (at ? '' : 'disabled') + '>← ' + ja(list[at - 1] || '') + '</button><button id="next" ' + (at < list.length - 1 ? '' : 'disabled') + '>' + ja(list[at + 1] || '') + ' →</button><button id="close">關閉</button></div>'
-    + '<div id="so"></div><div class="row" style="margin-top:8px"><button id="soplay">▶ 筆順</button><button id="sostep">一筆一筆看</button></div>'
+    + duo + '<div class="row" style="margin-top:8px"><button id="soplay">▶ 筆順</button><button id="sostep">一筆一筆看</button></div>'
     + '<div class="faces">' + ja(k) + ja(k, 'mincho') + '<small>印刷字形：黑體、明體</small></div>'
-    + '<p style="text-align:center;font-size:20px"><b>' + it.romaji + '</b>' + (it.kind !== 'ext' ? '　' + (it.script === 'h' ? '片假名' : '平假名') + ' ' + ja(other) : '') + '</p>'
+    + '<p style="text-align:center;font-size:20px"><b>' + it.romaji + '</b>' + (it.kind === 'ext' ? '<br><small class="muted">外來語音只有片假名</small>' : '') + '</p>'
     + '<p class="muted" style="text-align:center">' + [ORIGIN[k] && '來自漢字「' + ORIGIN[k] + '」', cs.map(c => Recog.strokeCount(c)).join(' + ') + ' 畫'].filter(Boolean).join('，') + '</p>'
     + '<div class="row" style="margin:12px 0"><button class="go" id="say">🔊 發音</button><button id="slow">慢速</button></div>'
     + (words.length ? '<h2>出現在</h2><div class="words">' + words.map((w, i) => '<button data-w="' + i + '"><span>' + ja('<b>' + w.w + '</b>') + '　' + w.m + '</span>' + '<span>🔊</span>' + '</button>').join('') + '</div>' : '')
@@ -874,6 +899,7 @@ function lesson(k) {
   if (!dlg.open) dlg.showModal();
   dlg.scrollTop = 0;
   const so = new StrokeOrder($('#dlg #so'), cs); if (!calm) setTimeout(() => so.play(), 300);
+  on('#swap', () => lesson(other));
   on('#soplay', () => so.play()); on('#sostep', () => so.step());
   const pads = [...dlg.querySelectorAll('.pad')].map((el, i) => new Pad(el, cs[i], true));
   if (soundOn()) speak(toKata(k));
