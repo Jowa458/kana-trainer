@@ -119,7 +119,26 @@
     'あお': 'お 右上有一點，あ 沒有，且 あ 中間有交叉的弧線。', 'いり': 'い 左長右短，り 左短右長。',
     'こに': 'に 左邊多一直筆。', 'くへ': 'く 尖端朝左，へ 尖端朝上。',
   };
+  /* 平假名和片假名長得像的字。same：單獨看分不出來；h、k：該看哪幾筆（從 0 起算） */
+  const LOOK = {
+    'へ': { same: true, h: [], k: [], tip: '單獨看分不出來，只能看旁邊的字：「へや」旁邊是平假名，「ヘルメット」旁邊是片假名。べ、ぺ 也一樣。' },
+    'り': { h: [0], k: [0], tip: 'り 的左筆尾端往上勾，右筆彎；リ 的左筆是直直一小豎，沒有勾。' },
+    'か': { h: [2], k: [], tip: 'か 右上多一點，轉角圓；カ 沒有那一點，轉角尖。' },
+    'き': { h: [3], k: [], tip: 'き 下面多一個彎；キ 只有兩橫一斜，下面是空的。' },
+    'や': { h: [1], k: [], tip: 'や 上面多一小點，第一筆彎回來；ヤ 只有兩筆，轉角尖。' },
+    'せ': { h: [1], k: [0], tip: 'せ 右邊有一豎穿過橫線；セ 右邊沒有豎，橫線到底往內折。' },
+    'も': { h: [0], k: [2], tip: 'も 的直筆穿出最上面，尾巴往上勾；モ 的直筆從上橫線開始，沒有穿出去，尾巴是平的。' },
+    'こ': { h: [], k: [0], tip: 'こ 兩筆分開，左右都沒封口；コ 右邊有直線連起來。' },
+    'に': { h: [0], k: [], tip: 'に 左邊有一豎；ニ 只有兩橫。' },
+    'う': { h: [], k: [1], tip: 'う 是一點加一個大彎；ウ 左邊多一小豎，像蓋子，轉角尖。' },
+    'け': { h: [0], k: [0], tip: 'け 左邊是獨立的一豎；ケ 左邊是斜撇，橫線從撇上接出去。' },
+  };
+  const lookOf = k => LOOK[toHira(strip(k)[0])] || null;
+  const isSame = k => !!(lookOf(k) || {}).same;
+  const scriptTip = k => (lookOf(k) || { tip: '通則：平假名多是圓弧，片假名多是直線和尖角。' }).tip;
+
   function tipFor(a, b) {
+    if (a !== b && toKata(a) === toKata(b)) return scriptTip(a);
     if (TIPS[a + b] || TIPS[b + a]) return TIPS[a + b] || TIPS[b + a];
     if (a.length === 1 && b.length === 1 && strip(a) === strip(b)) return '同一個字形，差別在右上角：沒有點、兩點（濁音）、小圈（半濁音）。';
     if (a.length === 2 && b.length === 2 && a[0] === b[0]) return '前面的字相同，看右下小字決定母音。';
@@ -248,6 +267,7 @@
     dict:   { name: '單字聽寫', types: { wlisten: 1 } },
     pair:   { name: '平片互換', types: { pair: 1 } },
     tricky: { name: '易混字', types: { read: 1, recall: 1 }, tricky: true },
+    look:   { name: '平片分辨', types: { read: 1 }, look: true },
   };
   // 同音的 ぢ、づ、を 不考聽寫，聽不出是哪一個
   const DUP = new Set([...'ぢづをヂヅヲ', 'ウォ']);
@@ -267,6 +287,7 @@
       this.audio = opts.audio !== false;
       this.hear = opts.hear || 'draw';                        // 聽寫預設用手寫 draw 或打字 type
       this.draw = opts.draw !== false;                        // 關掉手寫時，默寫類題目不出
+      this.both = ['h', 'k'].every(s => this.scope.some(g => g[0] === s));   // 平假名、片假名混著練
       this.types = opts.types || null;                        // 智慧混合只出這些題型；null 為全部
       this.focus = FOCUS[opts.focus] || FOCUS.normal;
       this.fresh = FRESH[opts.fresh] || FRESH.normal;
@@ -332,6 +353,7 @@
       const it = ITEMS[target];
       Object.assign(q, { key: target, limit: T.target(1), say: toKata(target), answer: it.romaji });
       q.write = type === 'pair' ? (it.script === 'h' ? toKata(target) : toHira(target)) : target;   // 手寫題要寫的字
+      q.pick = type === 'read' && this.both;                  // 混合時還要答出是平假名還是片假名
       q.prompt = type === 'recall' ? it.romaji : type === 'listen' ? '' : target;
       return q;
     }
@@ -346,9 +368,10 @@
         const tr = keys.filter(k => TRICKY.has(k));
         if (tr.length) keys = tr;
       }
-      const pairable = keys.filter(k => ITEMS[k].kind !== 'ext');   // 外來語音沒有平假名寫法
+      if (mode.look) { const l = keys.filter(k => LOOK[toHira(k)] && !isSame(k)); if (l.length) keys = l; }
+      const pairable = keys.filter(k => ITEMS[k].kind !== 'ext' && !isSame(k));   // 外來語音沒有平假名寫法
       let types = Object.keys(mode.types).filter(t => (modeId !== 'mix' || !this.types || this.types.includes(t)) && (this.audio || !TYPES[t].audio) && (this.draw || !['recall', 'pair'].includes(t)) && (!TYPES[t].word || words.length >= 4)
-        && (t !== 'pair' || pairable.length));
+        && (t !== 'pair' || (pairable.length && (this.both || modeId !== 'mix'))));
       if (!types.length) types = ['read'];
 
       // 1) 答錯的題目隔幾題後優先回來；中間至少隔 2 題，留三分之二給其他字
@@ -410,7 +433,7 @@
       } else if (a.giveUp) {
         if (q.key) blame.push({ key: q.key, picked: null });
         else new Set(q.word.t).forEach(t => blame.push({ key: t, picked: null, scale: 0.4 }));
-      } else if (q.key) blame.push({ key: q.key, picked: a.picked || null });
+      } else if (q.key) blame.push({ key: q.key, picked: a.picked || null, scale: a.onlyScript ? 0.5 : 1 });   // 音對、只有平片選錯，扣一半
       else {
         // 只怪出錯的那一拍，並推回看成了哪個字
         const key = q.word.t[a.at];
@@ -444,7 +467,7 @@
       const take = (list, n) => { const o = []; for (const k of list) { if (o.length >= n) break; if (!used.has(k)) { used.add(k); o.push(k); } } return o; };
       const words = this.shuffle(this.words());
       const plan = [...take(tricky, 6).map(k => ['read', k]), ...take(keys, this.draw ? 5 : 12).map(k => ['read', k])];
-      if (this.draw) plan.push(...take(keys, 4).map(k => ['recall', k]), ...take(keys.filter(k => ITEMS[k].kind !== 'ext'), 3).map(k => ['pair', k]));
+      if (this.draw) plan.push(...take(keys, this.both ? 4 : 7).map(k => ['recall', k]), ...take(keys.filter(k => this.both && ITEMS[k].kind !== 'ext' && !isSame(k)), 3).map(k => ['pair', k]));
       plan.push(...words.splice(0, this.audio ? 7 : 12).map(w => ['wread', w]));
       if (this.audio) plan.push(...take(keys.filter(k => !DUP.has(k)), 3).map(k => ['listen', k]), ...words.splice(0, 2).map(w => ['wlisten', w]));
       return this.shuffle(plan);
@@ -472,5 +495,5 @@
   }
 
   return { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, CONF, TRICKY, WORDS, TYPES, SKILLS, MODES, FOCUS, FRESH, Engine,
-    tokenize, romanize, tipFor, checkGlyph, checkWord, spellings, byRomaji, toKata, toHira };
+    LOOK, isSame, scriptTip, tokenize, romanize, tipFor, checkGlyph, checkWord, spellings, byRomaji, toKata, toHira };
 });

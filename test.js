@@ -74,6 +74,20 @@ for (const focus of Object.keys(K.FOCUS)) {
   console.log(`全部答得快時，第二輪 20 題中平均 ${(back / rounds).toFixed(1)} 題是複習`);
   assert(back / rounds > 6 && back / rounds < 16);
 }
+// 平片混合時認讀題要選平或片；只練一種就不用選，也不出平片互換
+{
+  const run = scope => { const e = mk({}, { scope }), o = []; for (let i = 0; i < 400; i++) o.push(e.next('mix')); return o; };
+  assert(run(['h_base', 'k_base']).every(q => !!q.pick === (q.type === 'read')));
+  for (const s of ['h', 'k']) assert(run([s + '_base', s + '_daku']).every(q => !q.pick && q.type !== 'pair' && (q.word ? q.word.t : [q.key]).every(k => SPECIAL[k] || ITEMS[k].script === s)));
+  const e = mk(); for (let i = 0; i < 400; i++) { assert(!K.isSame(e.next('pair').key)); const k = e.next('look').key; assert(K.LOOK[K.toHira(k)] && !K.isSame(k), k); }
+  assert(['へ', 'ヘ', 'べ', 'ペ'].every(K.isSame) && !K.isSame('り')); assert(K.tipFor('カ', 'か').includes('右上') && K.tipFor('ギャ', 'ぎゃ').includes('下面'));
+  assert.equal(mk({}, { scope: ['h_base'] }).exam().length, 30);
+}
+// 音對但平片選錯：算錯、會重考，但扣得比完全答錯少
+{
+  const a = mk(), b = mk(), g = a.grade(a.make('read', 'カ'), { ok: false, onlyScript: true }, 900); b.grade(b.make('read', 'カ'), { ok: false }, 900);
+  assert(!g.ok && g.again === 3 && a.strength('カ', 'r') > b.strength('カ', 'r'));
+}
 // 自選題型只影響智慧混合
 {
   const e = mk({}, { types: ['recall', 'wread'] }), got = new Set(); for (let i = 0; i < 200; i++) got.add(e.next('mix').type);
