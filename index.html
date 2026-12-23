@@ -68,6 +68,9 @@
   .dots .fast, .dots .ok { background:#1d7f4e; } .dots .slow { background:#e0a021; } .dots .miss { background:#c23a2b; } .dots .cur { background:var(--sign-ink); }
   .answered .typed { color:var(--sign-ink); background:var(--res-bg, transparent); border-color:var(--res, var(--line)); border-radius:8px 8px 0 0; } .answered .typed::after { display:none; }
   .answered .kb, .answered .links { opacity:.45; } .answered .pad { border:3px solid var(--res); }
+  .pstamp { position:absolute; inset:0; display:grid; place-items:center; color:var(--res); opacity:.3; pointer-events:none; } .pstamp svg { width:80%; height:80%; fill:none; stroke:currentColor; stroke-width:9; stroke-linecap:round; stroke-linejoin:round; animation:stamp .28s cubic-bezier(.2,1.5,.4,1) both; }
+  .vband { display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:10px; background:var(--res); color:#fff; font-size:16px; } .vband .vm svg { animation:stamp .28s both; }
+  #zone.miss .fix { border:2px solid var(--res); }
   #mute { min-height:36px; padding:4px 10px; font-size:15px; }
   .want { font-size:14px; color:var(--sign-muted); margin-bottom:4px; } .want b { font-size:16px; color:#fff; background:#14212b; border-radius:6px; padding:2px 10px; margin-left:6px; } .miss .want { display:none; }
   .kana50 { display:grid; grid-template-columns:repeat(10, 1fr); gap:5px 4px; margin-bottom:7px; } .kana50 button { min-height:44px; padding:0; font-size:20px; border-radius:7px; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
@@ -177,7 +180,7 @@
 <script src="audio.js"></script>
 <script>
 'use strict';
-const VERSION = 'v8';
+const VERSION = 'v9';
 const { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, TYPES, SKILLS, MODES, Engine, tipFor, toKata, toHira, checkGlyph, checkWord, checkKana, LOOK, isSame, scriptTip } = Kana;
 const $ = s => document.querySelector(s), app = $('#app');
 const ja = (s, cls = '') => `<span lang="ja" class="${cls}">${s}</span>`;
@@ -689,15 +692,10 @@ function submit(a) {
   // 手寫辨識可能看錯：判錯時先不計分，讓使用者有機會更正
   if (!a.ok && a.ink) { verdict(q, a, ms, null); return drawFix(q, a, ms); }
   const g = settle(q, a, ms);
-  if (S.kind === 'exam') {
-    const kind = g.ok ? 'ok' : 'miss', sess = S;
-    $('#sign').classList.add('res', kind); $('#dots').innerHTML = dots(); $('#sub').innerHTML = '<span class="vm">' + mark(kind) + '</span><b>' + (g.ok ? '答對' : '答錯') + '</b>';
-    fx(kind); S.skip = true; tick = setTimeout(() => { if (S === sess) nextQ(); }, 650);
-    return;
-  }
   verdict(q, a, ms, g);
   if (!a.ok) return drawFix(q, a, ms);
   if (a.ink && !q.word) S.pads.forEach((p, i) => { p.guide = [...q.write][i]; p.paint(); });
+  document.querySelectorAll('#zone .pad').forEach(p => p.insertAdjacentHTML('beforeend', '<div class="pstamp">' + mark(g.speed) + '</div>'));   // 眼睛正看著手寫格，記號也蓋在那裡
   if (!TYPES[q.type].audio) sayLater(q, 420);
   S.skip = true;                                           // 想快一點可以點題目牌或按 Enter 直接下一題
   const slow = g.speed === 'slow', sess = S;
@@ -734,6 +732,7 @@ function drawFix(q, a, ms) {
       tips.push('錯在 ' + ja('<b>' + key + '</b>') + '（' + ITEMS[key].romaji + '）' + (other && other !== key ? '，你' + (a.ink ? '寫成 ' : '打成 ') + ja('<b>' + other + '</b>') + '（' + ITEMS[other].romaji + '）。' : a.typed === '' ? '，你漏掉了這一拍。' : '。'));
     }
   } else if (!q.word) other = a.ink ? (ITEMS[a.got] ? a.got : null) : a.picked;
+  if (a.ink && key && ITEMS[other] && ITEMS[other].script !== ITEMS[key].script) tips.push('你寫的像' + SCRIPT(other) + '的 ' + ja('<b>' + other + '</b>') + '，這題要寫' + SCRIPT(key) + '。');
   const long = { 'うお': '長音的 o 聽起來像「お」，但多半寫成「う」。', 'いえ': '長音的 e 聽起來像「え」，但多半寫成「い」。', 'はわ': '這裡的 は 是助詞，唸 wa，但要寫成 は。' }[q.type === 'wlisten' ? key + other : ''];
   if (long) tips.push(long);
   else if (key && other && other !== key) tips.push(tipFor(key, other));
@@ -746,7 +745,11 @@ function drawFix(q, a, ms) {
   if (animate) { const so = new StrokeOrder($('#so'), [...right]); if (!calm) setTimeout(() => so.play(), 350); $('#so').onclick = () => so.play(); }
   if (a.ink) document.querySelectorAll('.versus canvas').forEach((c, i) => paintInk(c, a.ink[i]));
   on('#say', () => speak(q.say)); on('#card', () => lesson(cardKey));
-  on('#fine', () => { fx('ok'); settle(q, { ok: true }, ms); nextQ(); });
+  on('#fine', () => {                                    // 更正成答對：畫面也要變成答對
+    const right = { ok: true, ink: a.ink }, g = settle(q, right, ms), sess = S;
+    $('#sign').className = 'sign'; document.querySelector('.stamp').remove(); $('#zone').className = ''; $('#zone').innerHTML = '';
+    verdict(q, right, ms, g); S.skip = true; tick = setTimeout(() => { if (S === sess) nextQ(); }, 1150);
+  });
   on('#cont', () => { if (pending) settle(q, a, ms); nextQ(); });
   $('#cont').focus({ preventScroll: true });
 }
@@ -780,7 +783,7 @@ function finish(early) {
 const LEVEL = { pass: ['可以上路', '看到招牌和菜單，能直接唸出來。'], slow: ['認得，但還要想', '正確率到了，速度還沒。繼續用智慧混合練到不用想。'], retry: ['再練一下', '先把下面答錯的字補起來再測一次。'] };
 function examIntro() {
   const n = engine.exam().length;
-  app.innerHTML = `<h1>實戰檢定</h1><p>檢查你能不能在真實情境用上五十音，而不只是「看過」。共 ${n} 題，每題只提示對錯，不講解也不給發音提示；只有手寫被判錯時會停下來讓你確認。</p>
+  app.innerHTML = `<h1>實戰檢定</h1><p>檢查你能不能在真實情境用上五十音，而不只是「看過」。共 ${n} 題，每題都會告訴你對錯；和練習不同的是，作答前不能先聽發音。</p>
     <table style="border-collapse:collapse;width:100%;font-size:15px"><tr class="muted"><td>項目</td><td>正確率</td><td>反應時間</td></tr>
     ${[['認讀假名', '90%', '2 秒內開始作答'], ...(db.set.draw ? [['寫得出來', '80%', '不計']] : []), ['讀出單字', '85%', '每個假名 1.5 秒內'], ...(engine.audio ? [['聽得出來', '75%', '不計']] : [])]
       .map(r => `<tr><td style="padding:8px 0">${r[0]}</td><td>${r[1]} 以上</td><td>${r[2]}</td></tr>`).join('')}</table>
@@ -878,13 +881,14 @@ function lesson(k) {
   on('[data-w]', b => speak(words[+b.dataset.w].w));
   on('#prev', () => at && lesson(list[at - 1])); on('#next', () => at < list.length - 1 && lesson(list[at + 1])); on('#close', () => { speechStop(); dlg.close(); });
   on('#guide', b => { const show = !pads[0].guide; pads.forEach((p, i) => { p.guide = show ? cs[i] : ''; p.paint(); }); b.textContent = show ? '隱藏底字' : '顯示底字'; });
-  on('#clear', () => { pads.forEach(p => p.clear()); $('#verdict').textContent = ''; });
+  on('#clear', () => { pads.forEach(p => p.clear()); $('#verdict').className = 'muted'; $('#verdict').textContent = ''; });
   on('#judge', () => {
-    if (pads.some(p => !p.strokes.length)) { $('#verdict').textContent = '先在格子裡寫寫看。'; return; }
+    if (pads.some(p => !p.strokes.length)) { $('#verdict').className = 'muted'; $('#verdict').textContent = '先在格子裡寫寫看。'; return; }
     ready(); const r = pads.map((p, i) => Recog.check(p.strokes, cs[i])), bad = r.find(x => !x.ok);
     const advice = !bad && pads.map((p, i) => orderAdvice(cs[i], p.strokes)).find(Boolean);
-    fx(!bad ? advice ? 'slow' : 'ok' : 'miss');
-    $('#verdict').innerHTML = !bad ? (advice ? '字形對了，但' + advice : '字形和筆順都對。') : bad.got && !cs.includes(bad.got) ? '看起來比較像 ' + ja('<b>' + bad.got + '</b>') + '，再試一次。' : '還認不太出來，照著底字再寫一次。';
+    const kind = bad ? 'miss' : advice ? 'slow' : 'ok'; fx(kind); $('#verdict').className = 'vband ' + kind;
+    $('#verdict').innerHTML = '<span class="vm">' + mark(kind) + '</span><span>' + (!bad ? (advice ? '字形對了，但' + advice : '字形和筆順都對。') : bad.got && !cs.includes(bad.got) ? '看起來比較像 ' + ja('<b>' + bad.got + '</b>') + '，再試一次。' : '還認不太出來，照著底字再寫一次。') + '</span>';
+    $('#verdict').scrollIntoView({ block: 'nearest' });
   });
 }
 

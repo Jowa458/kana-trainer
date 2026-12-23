@@ -115,7 +115,7 @@
   }
 
   const UP = 'シン', DOWN = 'ツソノ';
-  // only：候選字（題目已指定平假名或片假名，不必和另一種互搶）
+  // only：候選字
   function rank(strokes, only) {
     const f = feature(strokePoints(strokes)), n = strokes.length;
     const long = strokes.reduce((a, s) => pathLen(s) > pathLen(a) ? s : a), dy = long[long.length - 1][1] - long[0][1];
@@ -136,8 +136,9 @@
     if (ch === 'ー') { const b = box(strokes.flat()), ok = strokes.length === 1 && b.x1 - b.x0 > (b.y1 - b.y0) * 2.5; return { ok, got: ok ? 'ー' : null }; }
     const [want, mark] = split(ch), [body, m] = takeMark(strokes);
     const other = String.fromCharCode(want.charCodeAt(0) + (HIRA.includes(want) ? 0x60 : -0x60));
-    const r = rank(body, (HIRA.includes(want) ? HIRA : KATA) + ('へヘりリ'.includes(want) ? '' : other)), best = r[0], mine = r.find(x => x[0] === want);
-    const near = mine[1] >= best[1] - (twin(want, best[0]) ? MARGIN * 2 : MARGIN);
+    // 平假名、片假名一起比：寫成另一種的任何一個字都要抓得到；只有同形的 へヘ、りリ 不互相比
+    const r = rank(body, [...HIRA + KATA].filter(k => k !== other || !'へヘりリ'.includes(want))), best = r[0], mine = r.find(x => x[0] === want);
+    const near = r.every(x => mine[1] >= x[1] - (twin(want, x[0]) ? MARGIN * 2 : MARGIN));
     const ok = m === mark && near && mine[1] >= FLOOR;
     const base = near ? want : best[0];
     const got = best[1] < FLOOR ? null : m ? (base + (m === 2 ? '\u3099' : '\u309A')).normalize('NFC') : base;
