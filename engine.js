@@ -177,30 +177,80 @@
     });
     return s;
   }
-  // 聽起來是否相同：おう＝おお、えい＝ええ
-  const heard = tokens => romanize(tokens, true).replace(/ou/g, 'oo').replace(/ei/g, 'ee');
+
+  /* ================= 打字判定 ================= */
+  // 每個音可接受的拼法（標準式、日本式、輸入法打法都算對）
+  const ALT = {
+    shi: ['si'], chi: ['ti'], tsu: ['tu'], fu: ['hu'], ji: ['zi'], zu: [], wo: ['o'], n: ['nn', 'm'],
+    sha: ['sya'], shu: ['syu'], sho: ['syo'], cha: ['tya', 'cya'], chu: ['tyu', 'cyu'], cho: ['tyo', 'cyo'],
+    ja: ['jya', 'zya'], ju: ['jyu', 'zyu'], jo: ['jyo', 'zyo'], she: ['sye'], je: ['jye', 'zye'], che: ['tye', 'cye'],
+  };
+  const ALT_KEY = { 'ぢ': ['ji', 'di', 'zi'], 'ヂ': ['ji', 'di', 'zi'], 'づ': ['zu', 'du', 'dzu'], 'ヅ': ['zu', 'du', 'dzu'],
+    'ティ': ['ti', 'thi'], 'ディ': ['di', 'dhi'], 'ウィ': ['wi', 'ui'], 'ウェ': ['we', 'ue'], 'ウォ': ['wo', 'uo', 'who'] };
+  const spellings = k => ALT_KEY[k] || [ITEMS[k].romaji, ...(ALT[ITEMS[k].romaji] || [])];
+  const normType = s => s.toLowerCase().replace(/[āâ]/g, 'aa').replace(/[īî]/g, 'ii').replace(/[ūû]/g, 'uu').replace(/[ēê]/g, 'ee').replace(/[ōô]/g, 'ou')
+    .replace(/[^a-z-]/g, '');
+  // 單字每一拍可接受的拼法
+  function pieces(tokens) {
+    let v = '';
+    return tokens.map((t, i) => {
+      const prev = v, next = ITEMS[tokens[i + 1]];
+      if (t === 'ー') return [prev, '-', ...(prev === 'o' ? ['u'] : prev === 'e' ? ['i'] : [])];
+      if (t === 'っ' || t === 'ッ') { const f = new Set(next ? spellings(next.key).map(x => x[0]) : ['']); if (f.has('c')) f.add('t'); return [...f]; }
+      const it = ITEMS[t]; v = it.vowel || v;
+      const o = spellings(t).slice();
+      if (prev === 'o' && it.romaji === 'u') o.push('o', '-'); // とう：tou／too 都算讀出長音
+      if (prev === 'e' && it.romaji === 'i') o.push('e', '-');
+      if (prev === it.romaji) o.push('-');
+      return o;
+    });
+  }
+  /* 回傳 { ok, at, typed }：答錯時 at 是出錯的那一拍，typed 是那一拍實際打的內容 */
+  function checkWord(word, text) {
+    text = normType(text);
+    const P = pieces(word.t), all = [P, ...(word.w === 'こんばんは' ? [[...P.slice(0, -1), ['wa']]] : [])];
+    const re = p => p.map(a => '(?:' + a.join('|') + ')').join('');
+    if (all.some(p => new RegExp('^' + re(p) + '$').test(text))) return { ok: true };
+    const hits = [];
+    P.forEach((_, i) => {
+      const m = new RegExp('^' + re(P.slice(0, i)) + '([a-z-]*?)' + re(P.slice(i + 1)) + '$').exec(text);
+      if (m) hits.push({ ok: false, at: i, typed: m[1], known: !!byRomaji(m[1], scriptOf(word.t)) });
+    });
+    // 先看是不是漏了促音、長音，再看是不是把某個字認成別的字
+    if (hits.length) return hits.find(h => h.typed === '' && !ITEMS[word.t[h.at]]) || hits.find(h => h.known) || hits.find(h => h.typed === '') || hits.find(h => ITEMS[word.t[h.at]]) || hits[0];
+    let at = 0; while (at < P.length - 1 && new RegExp('^' + re(P.slice(0, at + 1))).test(text)) at++;
+    return { ok: false, at, typed: null };
+  }
+  const scriptOf = t => (t.map(k => ITEMS[k]).find(Boolean) || {}).script;
+  const byRomaji = (text, script) => Object.keys(ITEMS).find(k => ITEMS[k].script === script && spellings(k).includes(text));
+  const checkGlyph = (key, text) => {
+    text = normType(text);
+    return { ok: spellings(key).includes(text), picked: byRomaji(text, ITEMS[key].script) || null };
+  };
 
   /* ================= 題型 ================= */
+  // input：type 打拼音、draw 手寫
   const TYPES = {
-    read:    { name: '認讀', skill: 'r', target: () => 2000 },
-    recall:  { name: '回想', skill: 'c', target: () => 2300 },
-    listen:  { name: '聽辨', skill: 'l', target: () => 3000, audio: true },
-    pair:    { name: '平片互換', skill: 'p', target: () => 2300 },
-    wread:   { name: '單字解碼', skill: 'r', target: n => 1500 + 600 * n, word: true },
-    wlisten: { name: '單字聽辨', skill: 'l', target: n => 2500 + 500 * n, word: true, audio: true },
-    spell:   { name: '拼字', skill: 'c', target: n => 2500 + 1300 * n, word: true },
+    read:    { name: '認讀', skill: 'r', input: 'type', target: () => 2000 },
+    recall:  { name: '默寫', skill: 'c', input: 'draw', target: () => 2500 },
+    pair:    { name: '平片互換', skill: 'p', input: 'draw', target: () => 2500 },
+    listen:  { name: '聽音手寫', skill: 'l', input: 'draw', audio: true, target: () => 2500 },
+    wread:   { name: '單字解碼', skill: 'r', input: 'type', word: true, target: n => 2000 + 800 * n },
+    wlisten: { name: '單字聽打', skill: 'l', input: 'type', word: true, audio: true, target: n => 2500 + 900 * n },
   };
-  const SKILLS = { r: '認讀', c: '回想', l: '聽辨', p: '平片互換' };
+  const SKILLS = { r: '認讀', c: '默寫', l: '聽辨', p: '平片互換' };
   const MODES = {
-    mix:    { name: '智慧混合', types: { read: 3, recall: 2, listen: 1.5, pair: 1.2, wread: 3, wlisten: 1, spell: 1.2 } },
+    mix:    { name: '智慧混合', types: { read: 3, recall: 2, listen: 2, pair: 1, wread: 3, wlisten: 1 } },
     read:   { name: '認讀', types: { read: 1 } },
-    recall: { name: '回想', types: { recall: 1 } },
+    recall: { name: '默寫', types: { recall: 1 } },
+    listen: { name: '聽音手寫', types: { listen: 1 } },
+    word:   { name: '單字解碼', types: { wread: 1 } },
+    dict:   { name: '單字聽打', types: { wlisten: 1 } },
     pair:   { name: '平片互換', types: { pair: 1 } },
     tricky: { name: '易混字', types: { read: 1, recall: 1 }, tricky: true },
-    word:   { name: '單字解碼', types: { wread: 1 } },
-    spell:  { name: '拼字', types: { spell: 1 } },
-    listen: { name: '聽辨', types: { listen: 1, wlisten: 1 } },
   };
+  // 同音的 ぢ、づ、を 不考聽寫，聽不出是哪一個
+  const DUP = new Set([...'ぢづをヂヅヲ', 'ウォ']);
 
   /* ================= 引擎 ================= */
   const DAY = 86400000;
@@ -211,6 +261,7 @@
       this.now = opts.now || Date.now;
       this.scope = opts.scope || ['h_base', 'k_base', 'h_daku', 'k_daku'];
       this.audio = opts.audio !== false;
+      this.draw = opts.draw !== false;                        // 關掉手寫時，默寫類題目不出
       this.reset();
     }
     reset() { this.recent = []; this.recentWords = []; this.retry = []; this.count = 0; this.wasRetry = false; }
@@ -256,96 +307,17 @@
       return a;
     }
 
-    /* 干擾選項：形近字 + 你自己以前搞混過的字優先 */
-    distractors(key, n, reject) {
-      const it = ITEMS[key], conf = CONF[key] || new Set();
-      const mine = (this.stats[key] && this.stats[key].x) || {};
-      const on = new Set(this.scope);
-      let pool = Object.keys(ITEMS).filter(k => {
-        const o = ITEMS[k];
-        return k !== key && o.script === it.script && (on.has(o.group) || o.group === it.group)
-          && o.sound !== it.sound && o.romaji !== it.romaji && !(reject && reject(k));
-      });
-      const out = [];
-      while (out.length < n && pool.length) {
-        const p = this.pick(pool, k => {
-          const o = ITEMS[k];
-          return 0.08 + (conf.has(k) ? 3 : 0) + Math.min(mine[k] || 0, 4) * 3
-            + (o.row === it.row ? 0.5 : 0) + (o.vowel === it.vowel && o.kind === it.kind ? 0.25 : 0);
-        });
-        out.push(p);
-        pool = pool.filter(k => k !== p && ITEMS[k].sound !== ITEMS[p].sound && ITEMS[k].romaji !== ITEMS[p].romaji);
-      }
-      return out;
-    }
-
-    /* 單字的錯誤選項：只改一個地方，記得改了哪個字，答錯才知道該怪誰 */
-    mutate(word, skill, used = []) {
-      const t = word.t, r = this.rand();
-      const kata = /[ァ-ヶ]/.test(word.w), sokuon = kata ? 'ッ' : 'っ';
-      if (r < 0.3) {
-        const cand = [];
-        t.forEach((k, i) => {
-          const it = ITEMS[k], prev = t[i - 1], next = t[i + 1];
-          if (k === sokuon) cand.push({ t: t.filter((_, j) => j !== i), from: sokuon });
-          if (k === 'ー') cand.push({ t: t.filter((_, j) => j !== i), from: 'ー' });
-          if (it && i > 0 && ITEMS[prev] && ITEMS[prev].romaji !== 'n' && /^[kstpc]/.test(it.romaji))
-            cand.push({ t: [...t.slice(0, i), sokuon, ...t.slice(i)], from: sokuon });
-          if (kata && it && it.vowel && next !== 'ー' && next !== sokuon && !(ITEMS[next] && /^[aiueo]$/.test(ITEMS[next].romaji)))
-            cand.push({ t: [...t.slice(0, i + 1), 'ー', ...t.slice(i + 1)], from: 'ー' });
-        });
-        if (cand.length) return cand[Math.floor(this.rand() * cand.length)];
-      }
-      let idx = t.map((k, i) => i).filter(i => ITEMS[t[i]]);
-      const fresh = idx.filter(i => !used.includes(i));        // 錯處分散在不同位置，逼人讀完整個字
-      if (fresh.length) idx = fresh;
-      const i = this.pick(idx, j => this.weight(t[j], skill));
-      const d = this.distractors(t[i], 1)[0];
-      return { t: t.map((k, j) => j === i ? d : k), from: t[i], to: d, at: i };
-    }
-
     /* ---- 產生指定題目 ---- */
     make(type, target) {
-      const T = TYPES[type], q = { type, skill: T.skill, name: T.name, target };
-      if (!T.word) {
-        const it = ITEMS[target];
-        q.key = target; q.limit = T.target(1); q.say = toKata(target); q.answer = it.romaji;
-        if (type === 'pair') {
-          const other = it.script === 'h' ? toKata(target) : toHira(target);
-          q.prompt = target;
-          q.options = [other, ...this.distractors(other, 3)].map(k => ({ label: k, key: k, ok: k === other }));
-        } else {
-          q.prompt = type === 'read' ? target : it.romaji;
-          q.options = [target, ...this.distractors(target, 3)]
-            .map(k => ({ label: type === 'read' ? ITEMS[k].romaji : k, key: k, ok: k === target }));
-        }
-        q.options = this.shuffle(q.options);
-        return q;
+      const T = TYPES[type], q = { type, skill: T.skill, name: T.name, target, input: T.input };
+      if (T.word) {
+        return Object.assign(q, { word: target, limit: T.target(target.t.length), say: target.w, answer: romanize(target.t), prompt: type === 'wread' ? target.w : '' });
       }
-      const w = target;
-      q.word = w; q.limit = T.target(w.t.length); q.say = w.w; q.answer = romanize(w.t);
-      if (type === 'spell') {
-        q.prompt = w.m; q.hint = q.answer;
-        const sounds = new Set(w.t.filter(t => ITEMS[t]).map(t => ITEMS[t].sound));
-        const long = w.t.includes('ー');
-        const extra = [];
-        for (const k of this.shuffle(w.t.filter(t => ITEMS[t]))) {
-          if (extra.length >= 3) break;
-          const d = this.distractors(k, 1, x => sounds.has(ITEMS[x].sound) || extra.some(e => ITEMS[e].sound === ITEMS[x].sound)
-            || (long && /^[aiueo]$/.test(ITEMS[x].sound)))[0];
-          if (d) extra.push(d);
-        }
-        q.tiles = this.shuffle([...w.t, ...extra]);
-        return q;
-      }
-      const label = t => type === 'wread' ? romanize(t) : t.join('');
-      const opts = [{ label: label(w.t), ok: true }], seen = new Set([heard(w.t)]);
-      for (let g = 0; g < 200 && opts.length < 4; g++) {
-        const m = this.mutate(w, T.skill, opts.map(o => o.at)), h = heard(m.t);
-        if (seen.has(h) || opts.some(o => o.label === label(m.t))) continue;
-        seen.add(h); opts.push({ label: label(m.t), from: m.from, to: m.to, at: m.at, ok: false });
-      }
-      q.prompt = type === 'wread' ? w.w : ''; q.options = this.shuffle(opts);
+      const it = ITEMS[target];
+      Object.assign(q, { key: target, limit: T.target(1), say: toKata(target), answer: it.romaji });
+      q.write = type === 'pair' ? (it.script === 'h' ? toKata(target) : toHira(target)) : target;   // 手寫題要寫的字
+      q.prompt = type === 'recall' ? it.romaji : type === 'listen' ? '' : target;
+      if (type === 'listen' && !this.draw) q.input = 'type';
       return q;
     }
 
@@ -360,7 +332,7 @@
         if (tr.length) keys = tr;
       }
       const pairable = keys.filter(k => ITEMS[k].kind !== 'ext');   // 外來語音沒有平假名寫法
-      let types = Object.keys(mode.types).filter(t => (this.audio || !TYPES[t].audio) && (!TYPES[t].word || words.length >= 4)
+      let types = Object.keys(mode.types).filter(t => (this.audio || !TYPES[t].audio) && (this.draw || !['recall', 'pair'].includes(t)) && (!TYPES[t].word || words.length >= 4)
         && (t !== 'pair' || pairable.length));
       if (!types.length) types = ['read'];
 
@@ -385,7 +357,7 @@
         const pool = words.filter(w => !this.recentWords.includes(w.w));
         target = this.pick(pool.length ? pool : words, w => this.wordWeight(w, sk));
       } else {
-        const base = type === 'pair' ? pairable : keys, pool = base.filter(k => !this.recent.includes(k));
+        const base = type === 'pair' ? pairable : type === 'listen' ? keys.filter(k => !DUP.has(k)) : keys, pool = base.filter(k => !this.recent.includes(k));
         target = this.pick(pool.length ? pool : base, k => this.weight(k, sk));
       }
       const q = this.make(type, target);
@@ -413,29 +385,26 @@
       if (ms == null) return 'ok';                            // 中途切出 App，時間不計
       return ms <= q.limit ? 'fast' : ms <= q.limit * 2.2 ? 'ok' : 'slow';
     }
-    /* res: { option } 選擇題；{ tokens } 拼字題。回傳 { ok, speed, blame:[{key,picked}] } */
-    grade(q, res, ms) {
-      const speed = this.speedOf(q, ms), blame = [];
-      let ok;
-      if (q.type === 'spell') {
-        ok = res.tokens.join('') === q.word.w;
-        if (!ok) q.word.t.forEach((t, i) => { if (res.tokens[i] !== t) blame.push({ key: t, picked: res.tokens[i] }); });
-      } else {
-        ok = res.option.ok;
-        if (!ok) {
-          if (q.type === 'pair') blame.push({ key: q.key, picked: null });
-          else blame.push(q.key ? { key: q.key, picked: res.option.key } : { key: res.option.from, picked: res.option.to });
-        }
-      }
+    /* a：{ ok, picked } 單一假名；{ ok, at, typed } 單字；{ ok:false, giveUp:true } 不會。
+       回傳 { ok, speed, blame:[{key,picked}] } */
+    grade(q, a, ms) {
+      const speed = this.speedOf(q, ms), ok = a.ok, blame = [];
       if (ok) {
         if (q.key) this.bump(q.key, q.skill, true, speed);
         else new Set(q.word.t).forEach(t => this.bump(t, q.skill, true, speed, 0.5));
+      } else if (a.giveUp) {
+        if (q.key) blame.push({ key: q.key, picked: null });
+        else new Set(q.word.t).forEach(t => blame.push({ key: t, picked: null, scale: 0.4 }));
+      } else if (q.key) blame.push({ key: q.key, picked: a.picked || null });
+      else {
+        // 只怪出錯的那一拍，並推回看成了哪個字
+        const key = q.word.t[a.at];
+        blame.push({ key, picked: (ITEMS[key] && a.typed && byRomaji(a.typed, ITEMS[key].script)) || null, short: a.typed === '' });
       }
       blame.forEach(b => {
-        this.bump(b.key, q.skill, false, speed);
-        const same = ITEMS[b.picked] && ITEMS[b.key] && b.picked !== b.key;
-        if (same && q.type !== 'spell') {                     // 記住「把誰看成誰」，兩個字都拉高權重
-          const e = this.stats[b.key]; e.x = e.x || {}; e.x[b.picked] = (e.x[b.picked] || 0) + 1;
+        this.bump(b.key, q.skill, false, speed, b.scale);
+        if (ITEMS[b.picked] && ITEMS[b.key] && b.picked !== b.key && ITEMS[b.picked].script === ITEMS[b.key].script) {
+          const e = this.stats[b.key]; e.x = e.x || {}; e.x[b.picked] = (e.x[b.picked] || 0) + 1;   // 記住「把誰當成誰」
           if (this.stats[b.picked] && this.stats[b.picked][q.skill]) this.stats[b.picked][q.skill].s *= 0.85;
         }
       });
@@ -457,12 +426,10 @@
       const used = new Set();
       const take = (list, n) => { const o = []; for (const k of list) { if (o.length >= n) break; if (!used.has(k)) { used.add(k); o.push(k); } } return o; };
       const words = this.shuffle(this.words());
-      const plan = [
-        ...take(tricky, 6).map(k => ['read', k]), ...take(keys, 6).map(k => ['read', k]),
-        ...take(keys, 4).map(k => ['recall', k]), ...take(keys.filter(k => ITEMS[k].kind !== 'ext'), 4).map(k => ['pair', k]),
-        ...words.splice(0, this.audio ? 7 : 10).map(w => ['wread', w]),
-      ];
-      if (this.audio) plan.push(...words.splice(0, 3).map(w => ['wlisten', w]));
+      const plan = [...take(tricky, 6).map(k => ['read', k]), ...take(keys, this.draw ? 5 : 12).map(k => ['read', k])];
+      if (this.draw) plan.push(...take(keys, 4).map(k => ['recall', k]), ...take(keys.filter(k => ITEMS[k].kind !== 'ext'), 3).map(k => ['pair', k]));
+      plan.push(...words.splice(0, this.audio ? 7 : 12).map(w => ['wread', w]));
+      if (this.audio) plan.push(...take(keys.filter(k => !DUP.has(k)), 3).map(k => ['listen', k]), ...words.splice(0, 2).map(w => ['wlisten', w]));
       return this.shuffle(plan);
     }
     examReport(log) {
@@ -477,9 +444,10 @@
         return { id, name, acc, ms, needAcc, needMs, okAcc, okMs, pass: okAcc && okMs, n: l.length };
       };
       const dims = [
-        dim('glyph', '單一假名', ['read', 'recall', 'pair'], 0.95, 2300),
-        dim('word', '整個單字', ['wread'], 0.85, 1000),
-        dim('ear', '聽音選字', ['wlisten', 'listen'], 0.66, 0),
+        dim('glyph', '認讀假名', ['read'], 0.9, 2000),
+        dim('write', '寫得出來', ['recall', 'pair'], 0.8, 0),
+        dim('word', '讀出單字', ['wread'], 0.85, 1500),
+        dim('ear', '聽得出來', ['listen', 'wlisten'], 0.75, 0),
       ].filter(Boolean);
       const accOk = dims.every(d => d.okAcc), all = dims.every(d => d.pass);
       return { dims, level: all ? 'pass' : accOk ? 'slow' : 'retry' };
@@ -487,5 +455,5 @@
   }
 
   return { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, CONF, TRICKY, WORDS, TYPES, SKILLS, MODES, Engine,
-    tokenize, romanize, heard, tipFor, toKata, toHira };
+    tokenize, romanize, tipFor, checkGlyph, checkWord, spellings, byRomaji, toKata, toHira };
 });

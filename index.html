@@ -54,18 +54,18 @@
   .sign .foot { display:flex; justify-content:space-between; padding:6px 12px 8px; font-size:13px; color:var(--sign-muted); }
 
   .spacer { flex:1; }
-  .opts { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-  .opts.one { grid-template-columns:1fr; }
-  .opts button { min-height:76px; font-size:24px; font-weight:600; padding:8px; overflow-wrap:anywhere; }
-  .opts.glyph button { font-size:36px; }
-  .opts.one button { min-height:58px; font-size:21px; }
-  .opts .right { background:var(--ok-bg); border-color:var(--ok); color:var(--ok); }
-  .opts .wrong { background:var(--bad-bg); border-color:var(--bad); color:var(--bad); }
-  .slots { min-height:56px; display:flex; flex-wrap:wrap; justify-content:center; gap:6px; border-bottom:2px solid var(--line); padding-bottom:8px; }
-  .slots button, .tiles button { font-size:25px; font-weight:600; min-width:52px; min-height:52px; padding:4px 10px; }
-  .tiles { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; min-height:112px; align-content:flex-start; }
-  .tiles .used { visibility:hidden; }
-
+  .typed { min-height:52px; display:flex; align-items:center; justify-content:center; font-size:30px; font-weight:600; letter-spacing:.06em; border-bottom:2px solid var(--line); margin-bottom:10px; }
+  .typed::after { content:''; width:2px; height:30px; background:var(--route); margin-left:3px; }
+  .kb { display:flex; flex-direction:column; gap:7px; }
+  .kb div { display:flex; justify-content:center; gap:5px; }
+  .kb button { flex:1 1 0; max-width:48px; min-height:48px; padding:0; font-size:20px; border-radius:7px; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+  .kb .w { flex:1.6 1 0; max-width:76px; font-size:15px; }
+  .kb .enter { flex:3 1 0; max-width:none; }
+  .pads { display:flex; justify-content:center; gap:10px; margin-bottom:10px; }
+  .pad { position:relative; width:min(100%, 38vh, 300px); aspect-ratio:1; background:var(--sign); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .pads.two .pad { width:calc(50% - 5px); }
+  .pad canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
+  .versus canvas { width:62px; height:62px; background:var(--sign); border-radius:6px; }
   .fix { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:12px; }
   .versus { display:grid; grid-template-columns:1fr 1fr; gap:10px; text-align:center; }
   .versus > div { border-radius:10px; padding:8px; background:var(--bad-bg); }
@@ -76,14 +76,17 @@
   .modes { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
   .modes button { font-size:15px; padding:8px 4px; }
   .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
-  .row > button { flex:1; }
+  .row > button { flex:1; white-space:nowrap; padding-left:8px; padding-right:8px; }
   .bar { height:10px; border-radius:5px; background:var(--line); overflow:hidden; }
   .bar i { display:block; height:100%; background:var(--route); }
   .skill { display:grid; grid-template-columns:72px 1fr 44px; gap:10px; align-items:center; font-size:14px; padding:4px 0; }
   .skill span:last-child { text-align:right; font-variant-numeric:tabular-nums; }
 
-  .grid { display:grid; grid-template-columns:repeat(5,1fr); gap:5px; margin-bottom:18px; }
-  .grid.g3 { grid-template-columns:repeat(3,1fr); }
+  .grid { display:grid; grid-template-columns:repeat(5,1fr) 40px; gap:5px; margin-bottom:18px; }
+  .grid.g3 { grid-template-columns:repeat(3,1fr) 40px; }
+  .grid .play { padding:0; min-height:52px; grid-column:-2; }
+  .cell.now { outline:3px solid var(--ok); outline-offset:1px; }
+  .words button { width:100%; text-align:left; display:flex; justify-content:space-between; gap:10px; margin-bottom:6px; }
   .cell { min-height:52px; padding:3px; border-radius:8px; text-align:center; line-height:1.2; font-size:22px; font-weight:600; }
   .cell small { display:block; font:12px/1.3 -apple-system,sans-serif; }
   .lv0 { border-style:dashed; color:var(--muted); }
@@ -105,24 +108,25 @@
   ul.miss { list-style:none; } ul.miss li { padding:8px 0; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:12px; }
   ul.miss [lang=ja] { font-size:20px; font-weight:600; }
   @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
-  @media (max-height:640px) { .sign .face { min-height:120px; } .opts button { min-height:60px; } .opts.one button { min-height:50px; } }
+  @media (max-height:640px) { .sign .face { min-height:104px; } .kb button { min-height:42px; } }
 </style>
 </head>
 <body>
 <main id="app"></main>
 <dialog id="dlg"></dialog>
 <script src="engine.js"></script>
+<script src="recog.js"></script>
 <script>
 'use strict';
-const VERSION = 'v1';
-const { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, TYPES, SKILLS, MODES, Engine, romanize, tipFor, toKata, toHira } = Kana;
+const VERSION = 'v2';
+const { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, TYPES, SKILLS, MODES, Engine, tipFor, toKata, toHira, checkGlyph, checkWord } = Kana;
 const $ = s => document.querySelector(s), app = $('#app');
 const ja = (s, cls = '') => `<span lang="ja" class="${cls}">${s}</span>`;
 const on = (sel, fn) => document.querySelectorAll(sel).forEach(el => el.addEventListener('click', () => fn(el)));
 
 /* ================= 存檔（只存在這支手機的瀏覽器裡） ================= */
 const LS = 'kana-trainer-v1';
-const DEF = { stats: {}, set: { scope: ['h_base', 'k_base', 'h_daku', 'k_daku'], sound: true, fonts: true, len: 20 }, exams: [], day: '', today: 0, diag: false };
+const DEF = { stats: {}, set: { scope: ['h_base', 'k_base', 'h_daku', 'k_daku'], sound: true, draw: true, fonts: true, len: 20 }, exams: [], day: '', today: 0, diag: false };
 function clean(d) {                                 // 讀檔、匯入都走這裡，壞資料不進引擎
   const o = structuredClone(DEF);
   if (!d || typeof d !== 'object') return o;
@@ -137,6 +141,7 @@ function clean(d) {                                 // 讀檔、匯入都走這�
   const s = d.set || {};
   if (Array.isArray(s.scope)) { const v = s.scope.filter(g => GROUPS[g]); if (v.length) o.set.scope = v; }
   if (typeof s.sound === 'boolean') o.set.sound = s.sound;
+  if (typeof s.draw === 'boolean') o.set.draw = s.draw;
   if (typeof s.fonts === 'boolean') o.set.fonts = s.fonts;
   if ([10, 20, 40].includes(s.len)) o.set.len = s.len;
   if (Array.isArray(d.exams)) o.exams = d.exams.filter(x => x && Number.isFinite(x.at) && Number.isFinite(x.acc) && ['pass', 'slow', 'retry'].includes(x.level))
@@ -164,11 +169,11 @@ if (window.speechSynthesis) speechSynthesis.addEventListener?.('voiceschanged', 
 const canSpeak = () => !!window.speechSynthesis && (!voicesKnown || !!voice);
 const soundOn = () => db.set.sound && canSpeak();
 let utter;                                              // 留住參照，避免播到一半被回收
-function speak(text, onEnd, onFail) {
+function speak(text, onEnd, onFail, rate = 0.9) {
   if (!canSpeak()) { onFail && onFail(); return; }
   speechSynthesis.cancel();
   const u = utter = new SpeechSynthesisUtterance(text);
-  u.lang = 'ja-JP'; u.rate = 0.9; if (voice) u.voice = voice;
+  u.lang = 'ja-JP'; u.rate = rate; if (voice) u.voice = voice;
   u.onend = () => { if (u === utter && onEnd) onEnd(); };
   u.onerror = e => { if (u === utter && !['interrupted', 'canceled'].includes(e.error) && onFail) onFail(); };
   let begun = false; u.onstart = () => { begun = true; };
@@ -178,7 +183,7 @@ function speak(text, onEnd, onFail) {
 
 /* ================= 引擎 ================= */
 let engine;
-function mkEngine() { engine = new Engine(db.stats, { scope: db.set.scope, audio: soundOn() }); }
+function mkEngine() { engine = new Engine(db.stats, { scope: db.set.scope, audio: soundOn(), draw: db.set.draw }); }
 
 /* ================= 首頁 ================= */
 const pct = x => Math.round(x * 100);
@@ -205,16 +210,16 @@ function home() {
     ${grow ? '<p class="note">清音和濁音已經穩了，可以加入拗音（きゃ、シュ…）。<br><button id="grow" style="margin-top:8px">加入拗音</button></p>' : ''}
     <div class="spacer"></div>
     ${db.diag ? '' : `<button class="big" id="diag">快速診斷（${engine.diagnostic().length} 字各認一次）</button>`}
+    <button class="big" id="room">教室：看字形、聽發音</button>
     <button class="go big" id="mix">開始練習 ${db.set.len} 題</button>
     <div><h2>只練一種能力</h2><div class="modes">
-      ${Object.entries(MODES).filter(([k]) => k !== 'mix' && (k !== 'listen' || engine.audio)).map(([k, m]) => `<button data-m="${k}">${m.name}</button>`).join('')}
+      ${Object.entries(MODES).filter(([k]) => k !== 'mix' && (engine.audio || !['listen', 'dict'].includes(k)) && (db.set.draw || !['recall', 'pair'].includes(k))).map(([k, m]) => `<button data-m="${k}">${m.name}</button>`).join('')}
     </div></div>
-    <div class="row"><button id="exam">實戰檢定${last ? `（上次 ${pct(last.acc)}%）` : ''}</button></div>
-    <div class="row"><button id="map">弱點圖表</button><button id="set">設定</button></div>`;
+    <div class="row"><button id="exam">實戰檢定${last ? `（上次 ${pct(last.acc)}%）` : ''}</button><button id="set">設定</button></div>`;
   on('#snd', () => { db.set.sound = !db.set.sound; save(); home(); });
   on('#grow', () => { ['h', 'k'].forEach(s => { if (db.set.scope.includes(s + '_base')) db.set.scope.push(s + '_yoon'); }); save(); home(); });
   on('#mix', () => start('mix')); on('[data-m]', b => start(b.dataset.m));
-  on('#diag', () => start('diag')); on('#exam', examIntro); on('#map', () => chart('h')); on('#set', settings);
+  on('#diag', () => start('diag')); on('#exam', examIntro); on('#room', () => chart('h')); on('#set', settings);
 }
 
 /* ================= 作答流程 ================= */
@@ -232,106 +237,177 @@ function nextQ() {
   stopTimer();
   if (S.i >= S.total) return finish();
   const q = S.q = S.plan ? engine.make(...S.plan[S.i]) : engine.next(S.kind);
-  S.done = false; S.paused = false; S.picked = [];
+  S.done = false; S.paused = false; S.first = null; S.pads = null; speechStop();
   S.serif = db.set.fonts && Math.random() < 0.35;
   drawQ(q);
   S.t0 = performance.now();
   if (TYPES[q.type].audio) {
     const id = S.i, sess = S;
-    speak(q.say, () => { if (S === sess && S.i === id && !S.done) S.t0 = performance.now(); },
-      () => { if (S === sess && S.i === id && !S.done) { S.paused = true; $('#sub').textContent = `無法播放，改看拼音：${q.answer}`; } });
+    speak(q.say, () => { if (S === sess && S.i === id && !S.done) S.t0 = Math.min(performance.now(), S.first ?? Infinity); },
+      () => { if (S === sess && S.i === id && !S.done) { S.paused = true; $('#sub').textContent = '無法播放聲音，拼音是 ' + q.answer; } });
   }
 }
-const ASK = { read: '怎麼唸？', recall: '是哪一個字？', pair: '另一種假名是？', listen: '聽到哪個音？', wread: '怎麼唸？', wlisten: '聽到哪個字？', spell: '拼出這個字' };
+const ASK = { read: '怎麼唸？打出拼音', wread: '怎麼唸？打出拼音', wlisten: '打出你聽到的字', listen: '寫出你聽到的音', recall: '寫出這個字', pair: '寫出對應的字' };
+const SCRIPT = k => ITEMS[k].script === 'h' ? '平假名' : '片假名';
+const ROW_HINT = { 'じ': 'ざ行', 'ず': 'ざ行', 'ぢ': 'だ行', 'づ': 'だ行' };
 function drawQ(q) {
-  const T = TYPES[q.type], cls = S.serif ? 'mincho' : '';
-  const kana = ['read', 'pair', 'wread'].includes(q.type);
-  const len = [...q.prompt].length;
+  const T = TYPES[q.type], len = [...q.prompt].length;
   const face = T.audio ? '<button id="again" class="go" style="font-size:22px;min-width:150px">🔊 再聽一次</button>'
-    : kana ? `<div class="kana ${cls}" lang="ja" style="font-size:${T.word ? (len > 6 ? 38 : len > 4 ? 48 : 58) : 104}px">${q.prompt}</div>`
-    : `<div class="kana" style="font-size:${q.type === 'spell' ? 32 : 64}px">${q.prompt}</div>`;
+    : q.type === 'recall' ? '<div class="kana" style="font-size:64px">' + q.prompt + '</div>'
+    : '<div class="kana ' + (S.serif ? 'mincho' : '') + '" lang="ja" style="font-size:' + (T.word ? (len > 6 ? 38 : len > 4 ? 48 : 58) : q.input === 'draw' ? 72 : 104) + 'px">' + q.prompt + '</div>';
   const p = S.i / S.total * 100;
-  app.innerHTML = `
-    <div class="top"><button class="link" id="quit">結束</button><span class="muted">${q.name}${q.retry ? '・再試一次' : ''}</span></div>
-    <div class="sign" id="sign"><div class="face">${face}<div class="sub" id="sub">${q.type === 'spell' ? q.hint : T.audio ? ASK[q.type]
-      : q.type === 'recall' ? scriptHint(q) : ASK[q.type]}</div></div>
-      <div class="track"><i style="width:${p}%"></i><b style="left:calc(${p}% - ${p * .18}px)"></b></div>
-      <div class="foot"><span>${S.prev ? '上一題 ' + S.prev : ' '}</span><span>${S.i + 1} / ${S.total}</span></div></div>
-    <div class="spacer"></div><div id="zone"></div>`;
+  app.innerHTML = '<div class="top"><button class="link" id="quit">結束</button><span class="muted">' + q.name + (q.retry ? '・再試一次' : '') + '</span></div>'
+    + '<div class="sign" id="sign"><div class="face">' + face + '<div class="sub" id="sub"></div></div>'
+    + '<div class="track"><i style="width:' + p + '%"></i><b style="left:calc(' + p + '% - ' + p * .18 + 'px)"></b></div>'
+    + '<div class="foot"><span>' + (S.prev ? '上一題 ' + S.prev : '&nbsp;') + '</span><span>' + (S.i + 1) + ' / ' + S.total + '</span></div></div>'
+    + '<div class="spacer"></div><div id="zone"></div>';
   on('#quit', () => S.log.length && S.kind !== 'exam' ? finish(true) : home());
   on('#again', () => speak(q.say));
-  if (q.type === 'spell') return drawTiles(q);
-  const glyph = ['recall', 'pair', 'listen'].includes(q.type), jp = glyph || q.type === 'wlisten';
-  $('#zone').innerHTML = `<div class="opts ${glyph ? 'glyph' : ''} ${T.word ? 'one' : ''}">${q.options.map((o, i) =>
-    `<button data-o="${i}" ${jp ? 'lang="ja"' : ''}>${o.label}</button>`).join('')}</div>`;
-  on('[data-o]', b => submit({ option: q.options[+b.dataset.o], idx: +b.dataset.o }));
+  drawInput(q);
 }
-const scriptHint = q => ITEMS[q.key].script === 'h' ? '選出平假名' : '選出片假名';
-function drawTiles(q) {
-  const n = q.word.t.length;
-  $('#zone').innerHTML = `<div class="slots" id="slots" lang="ja"></div><div class="tiles" lang="ja" style="margin-top:12px">${q.tiles.map((t, i) => `<button data-t="${i}">${t}</button>`).join('')}</div>`;
-  const slots = () => {
-    $('#slots').innerHTML = S.picked.map((i, j) => `<button data-s="${j}" aria-label="移除 ${q.tiles[i]}">${q.tiles[i]}</button>`).join('') || `<span class="muted">共 ${n} 格，點錯可再點一下收回</span>`;
-    document.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('used', S.picked.includes(+b.dataset.t)));
-    on('[data-s]', b => { if (!S.done) { S.picked.splice(+b.dataset.s, 1); slots(); } });
-  };
-  on('[data-t]', b => {
-    if (S.done || S.picked.length >= n) return;
-    S.picked.push(+b.dataset.t); slots();
-    if (S.picked.length === n) submit({ tokens: S.picked.map(i => q.tiles[i]) });
+function drawInput(q) {
+  const row = q.type === 'recall' && ROW_HINT[toHira(q.key)];
+  $('#sub').textContent = q.input === 'draw' ? ASK[q.type] + '（' + SCRIPT(q.write) + (row ? '，' + row : '') + '）' : q.type === 'listen' ? '打出你聽到的音' : ASK[q.type];
+  if (q.input === 'draw') return drawPad(q);
+  S.text = '';
+  $('#zone').innerHTML = '<div class="typed" id="typed" aria-live="polite"></div><div class="kb">'
+    + ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map((r, i) => '<div>' + [...r].map(c => '<button data-c="' + c + '">' + c + '</button>').join('') + (i === 2 ? '<button data-c="-" aria-label="長音">-</button><button class="w" data-c="del" aria-label="刪除">⌫</button>' : '') + '</div>').join('')
+    + '<div><button class="w" style="flex:1.4 1 0;max-width:none" id="dunno">不會</button><button class="go enter" id="ok">送出</button></div></div>';
+  // pointerdown 比 click 快，連打不漏字
+  document.querySelectorAll('[data-c]').forEach(b => {
+    b.addEventListener('pointerdown', e => { e.preventDefault(); typeKey(b.dataset.c); });
+    b.addEventListener('click', e => { if (e.detail === 0) typeKey(b.dataset.c); });
   });
-  slots();
+  on('#ok', sendText); on('#dunno', () => submit({ ok: false, giveUp: true }));
+}
+function typeKey(c) {
+  if (!S || S.done || S.q.input !== 'type') return;
+  firstTouch();
+  S.text = c === 'del' ? S.text.slice(0, -1) : (S.text + c).slice(0, 24);
+  $('#typed').textContent = S.text;
+}
+function sendText() {
+  if (!S || S.done || !S.text) return;
+  const q = S.q, a = q.word ? checkWord(q.word, S.text) : checkGlyph(q.key, S.text);
+  a.text = S.text; submit(a);
+}
+// 單一假名只計「看到 → 開始動手」的時間，打字或寫字快慢不影響
+const firstTouch = () => { if (S.first == null) S.first = performance.now(); };
+
+/* ================= 手寫板 ================= */
+class Pad {
+  constructor(el, guide) {
+    this.strokes = []; this.guide = guide; this.cv = document.createElement('canvas'); el.append(this.cv);
+    const n = Math.round(this.cv.clientWidth * Math.min(devicePixelRatio || 1, 2)) || 300; this.cv.width = this.cv.height = n; this.n = n;
+    const at = e => { const r = this.cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+    let id = null;
+    this.cv.addEventListener('pointerdown', e => { if (this.lock || id !== null) return; e.preventDefault(); id = e.pointerId; try { this.cv.setPointerCapture(id); } catch (x) {}
+      this.onstart && this.onstart(); this.strokes.push([at(e)]); this.paint(); });
+    this.cv.addEventListener('pointermove', e => { if (e.pointerId !== id) return; const s = this.strokes[this.strokes.length - 1];
+      for (const c of (e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e])) s.push(at(c)); this.paint(); });
+    const end = e => { if (e.pointerId === id) id = null; };
+    this.cv.addEventListener('pointerup', end); this.cv.addEventListener('pointercancel', end);
+    this.paint();
+  }
+  undo() { this.strokes.pop(); this.paint(); }
+  clear() { this.strokes = []; this.paint(); }
+  paint() { paintInk(this.cv, this.strokes, this.guide); }
+}
+function paintInk(cv, strokes, guide) {
+  const g = cv.getContext('2d'), n = cv.width; g.clearRect(0, 0, n, n);
+  g.strokeStyle = '#c9d3da'; g.lineWidth = 1; g.setLineDash([n / 40, n / 40]);
+  g.beginPath(); g.moveTo(n / 2, 0); g.lineTo(n / 2, n); g.moveTo(0, n / 2); g.lineTo(n, n / 2); g.stroke(); g.setLineDash([]);
+  if (guide) { g.fillStyle = 'rgba(0,121,184,.28)'; g.font = '500 ' + n * .8 + 'px ' + getComputedStyle(document.documentElement).getPropertyValue('--jp'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(guide, n / 2, n / 2); }
+  g.strokeStyle = g.fillStyle = '#14212b'; g.lineWidth = n / 26; g.lineCap = g.lineJoin = 'round';
+  for (const s of strokes) { g.beginPath(); g.moveTo(s[0][0] * n, s[0][1] * n); s.forEach(p => g.lineTo(p[0] * n, p[1] * n)); if (s.length === 1) g.lineTo(s[0][0] * n + .1, s[0][1] * n); g.stroke(); }
+}
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const ready = () => Recog.prepare([css('--jp'), css('--jp-serif')]);
+setTimeout(ready, 600);
+
+function drawPad(q) {
+  const cs = [...q.write];
+  $('#zone').innerHTML = '<div class="pads ' + (cs.length > 1 ? 'two' : '') + '">' + cs.map(() => '<div class="pad"></div>').join('') + '</div>'
+    + '<div class="row"><button id="dunno">不會</button><button id="undo">退一筆</button><button id="clear">重寫</button><button class="go" id="ok" style="flex:1.6">送出</button></div>'
+    + (q.type === 'listen' ? '<div style="text-align:center"><button class="link" id="totype">不方便寫，這題改用打字</button></div>' : '');
+  const pads = S.pads = [...document.querySelectorAll('#zone .pad')].map(el => new Pad(el)); let last = pads[0];
+  pads.forEach(p => { p.onstart = () => { firstTouch(); last = p; }; });
+  on('#undo', () => last.undo()); on('#clear', () => pads.forEach(p => p.clear()));
+  on('#totype', () => { q.input = 'type'; S.first = null; drawInput(q); });
+  on('#dunno', () => submit({ ok: false, giveUp: true }));
+  on('#ok', () => {
+    if (S.done || pads.some(p => !p.strokes.length)) return;
+    ready();
+    const r = pads.map((p, i) => Recog.check(p.strokes, cs[i])), ok = r.every(x => x.ok);
+    const got = r.map((x, i) => x.ok ? cs[i] : x.got);
+    let picked = null;
+    if (!ok && got.every(Boolean)) {
+      let k = cs.length > 1 ? got[0] + (r[1].ok ? cs[1] : ({ 'や': 'ゃ', 'ゆ': 'ゅ', 'よ': 'ょ', 'ヤ': 'ャ', 'ユ': 'ュ', 'ヨ': 'ョ' })[got[1]] || got[1]) : got[0];
+      if (q.type === 'pair') k = ITEMS[q.key].script === 'h' ? toHira(k) : toKata(k);      // 紀錄記在題目那個字上
+      if (ITEMS[k]) picked = k;
+    }
+    submit({ ok, picked, got: got.map(x => x || '？').join(''), ink: pads.map(p => p.strokes) });
+  });
 }
 
-function submit(res) {
+/* ================= 對答案 ================= */
+function submit(a) {
   if (S.done) return;
   S.done = true;
-  const q = S.q, ms = S.paused ? null : performance.now() - S.t0;
-  const g = engine.grade(q, res, ms);
-  const shown = q.word ? q.word.w : q.key;
+  const q = S.q, end = q.word ? performance.now() : S.first ?? performance.now(), ms = S.paused ? null : Math.max(0, end - S.t0);
+  (S.pads || []).forEach(p => { p.lock = true; });
+  // 手寫辨識可能看錯：判錯時先不計分，讓使用者有機會更正
+  if (!a.ok && a.ink) return drawFix(q, a, ms);
+  settle(q, a, ms);
+  if (S.kind === 'exam') { speechStop(); return nextQ(); }
+  if (!a.ok) return drawFix(q, a, ms);
+  $('#sign').classList.add('good');
+  const slow = S.log[S.log.length - 1].speed === 'slow';
+  $('#sub').textContent = (q.input === 'draw' ? q.write + ' ' : '') + q.answer + (q.word ? '・' + q.word.m : '') + (slow ? '（對了，但偏慢，會再出現）' : '');
+  if (a.ink) S.pads.forEach((p, i) => { p.guide = [...q.write][i]; p.paint(); });
+  if (q.type === 'wlisten') $('#sub').innerHTML = ja(q.word.w) + '・' + q.word.m;
+  if (soundOn() && !TYPES[q.type].audio) speak(q.say);
+  const sess = S; tick = setTimeout(() => { if (S === sess) nextQ(); }, q.word ? 1300 : slow || a.ink ? 1000 : 700);
+}
+function settle(q, a, ms) {
+  const g = engine.grade(q, a, ms), shown = q.word ? q.word.w : q.input === 'draw' ? q.write : q.key;
   S.log.push({ type: q.type, ok: g.ok, ms, speed: g.speed, len: q.word ? q.word.t.length : 1, shown, answer: q.answer });
   S.prev = ja(shown) + ' ' + q.answer; S.i++;
   if (db.day !== dayKey()) { db.day = dayKey(); db.today = 0; }
   db.today++; save();
-  if (S.kind === 'exam') { speechStop(); return nextQ(); }              // 檢定中不透露對錯
-
-  if (q.options) document.querySelectorAll('[data-o]').forEach((b, i) => { if (q.options[i].ok) b.classList.add('right'); else if (i === res.idx) b.classList.add('wrong'); });
-  $('#sign').classList.add(g.ok ? 'good' : 'miss');
-  const sess = S;
-  if (g.ok) {
-    $('#sub').textContent = q.answer + (q.word ? '・' + q.word.m : '') + (g.speed === 'slow' ? '（對了，但偏慢，會再出現）' : '');
-    if (soundOn() && !TYPES[q.type].audio) speak(q.say);
-    tick = setTimeout(() => { if (S === sess) nextQ(); }, q.word ? 1300 : g.speed === 'slow' ? 1100 : 650);
-    return;
-  }
-  if (soundOn()) speak(q.say);
-  tick = setTimeout(() => { if (S === sess) drawFix(q, res, g); }, 450);
 }
 const speechStop = () => window.speechSynthesis && speechSynthesis.cancel();
 
-/* 答錯：把「正解」和「你選的」並排，看清楚差在哪 */
-function drawFix(q, res, g) {
-  const b = g.blame.find(x => ITEMS[x.key] && ITEMS[x.picked] && x.key !== x.picked) || g.blame[0] || {};
-  let left, right;
-  const card = (title, k, sub, long) => `<div><div class="muted">${title}</div><div class="k ${long ? 'long' : ''}" lang="ja">${k}</div><div>${sub}</div></div>`;
-  if (q.word) {
-    const mine = q.type === 'spell' ? res.tokens.join('') : res.option.label;
-    left = card('正解', q.word.w, q.answer, true); right = card('你選的', mine, q.type === 'spell' ? romanize(res.tokens) : '&nbsp;', true);
-  } else {
-    const k = q.type === 'pair' ? q.options.find(o => o.ok).key : q.key, p = res.option.key;
-    left = card('正解', k, ITEMS[k].romaji); right = card('你選的', p, ITEMS[p].romaji);
-    if (q.type === 'pair') { b.key = k; b.picked = p; }
-  }
+/* 答錯：把「正解」和「你的答案」並排，看清楚差在哪 */
+function drawFix(q, a, ms) {
+  const pending = !!a.ink, right = q.word ? q.word.w : q.input === 'draw' ? q.write : q.key;
+  $('#sign').classList.add('miss');
+  if (soundOn()) speak(q.say);
+  const card = (title, k, sub, long, jp = true) => '<div><div class="muted">' + title + '</div><div class="k ' + (long ? 'long' : '') + '" ' + (jp ? 'lang="ja"' : '') + '>' + k + '</div><div>' + sub + '</div></div>';
+  let mine = '';
+  if (a.ink) mine = card('你寫的', a.ink.map(() => '<canvas width="140" height="140"></canvas>').join(' '), a.got.includes('？') ? '看不出是哪個字' : '看起來像 ' + ja(a.got));
+  else if (!a.giveUp) mine = card('你打的', a.text, !q.word && a.picked ? '那是 ' + ja('<b>' + a.picked + '</b>') : '&nbsp;', true, false);
   const tips = [];
-  if (b.key && b.picked) { const t = tipFor(b.key, b.picked); tips.push(`${q.word ? `關鍵在 ${ja(b.key)}（${name(b.key)}），你看成 ${ja(b.picked)}（${name(b.picked)}）。` : ''}${t}`); }
-  else if (SPECIAL[b.key]) tips.push(b.key === 'ー' ? '注意長音「ー」：前一個母音要多停一拍，有沒有它是不同的字。' : `注意小小的「${b.key}」：這裡要停一拍，拼音會重複下一個子音。`);
-  const o = b.key && ORIGIN[b.key]; if (o) tips.push(`字源：${ja(b.key)} 來自漢字「${o}」。`);
-  $('#zone').innerHTML = `<div class="fix"><div class="versus">${left}${right}</div>
-    ${tips.filter(Boolean).map(t => `<p style="font-size:15px">${t}</p>`).join('')}${q.word ? `<p class="muted">意思：${q.word.m}</p>` : ''}
-    <button class="go big" id="cont">繼續</button></div>`;
-  on('#cont', nextQ); $('#cont').focus();
+  let key = q.word ? (a.at != null ? q.word.t[a.at] : null) : right, other = null;
+  if (q.word && key) {
+    if (key === 'ー') tips.push('錯在長音「ー」：前一個母音要多停一拍，所以母音打兩次。');
+    else if (SPECIAL[key]) tips.push('錯在小小的「' + key + '」：這裡停一拍，下一個子音打兩次。');
+    else {
+      other = a.typed ? Kana.byRomaji(a.typed, ITEMS[key].script) : null;
+      tips.push('錯在 ' + ja('<b>' + key + '</b>') + '，要唸 ' + ITEMS[key].romaji + (other && other !== key ? '；你打成 ' + ja('<b>' + other + '</b>') + ' 的音。' : a.typed === '' ? '，你漏掉了這一拍。' : '。'));
+    }
+  } else if (!q.word) other = a.ink ? (ITEMS[a.got] ? a.got : null) : a.picked;
+  if (key && other && other !== key) tips.push(tipFor(key, other));
+  if (key && ORIGIN[key]) tips.push('字源：' + ja(key) + ' 來自漢字「' + ORIGIN[key] + '」。');
+  $('#zone').innerHTML = '<div class="fix"><div class="versus" ' + (mine ? '' : 'style="grid-template-columns:1fr"') + '>' + card('正解', right, q.answer, !!q.word) + mine + '</div>'
+    + tips.filter(Boolean).map(t => '<p style="font-size:15px">' + t + '</p>').join('') + (q.word ? '<p class="muted">意思：' + q.word.m + '</p>' : '')
+    + '<div class="row">' + (pending ? '<button id="fine">我寫對了</button>' : '') + (canSpeak() ? '<button id="say">🔊 再聽</button>' : '') + '</div><button class="go big" id="cont">繼續</button></div>';
+  if (a.ink) document.querySelectorAll('.versus canvas').forEach((c, i) => paintInk(c, a.ink[i]));
+  on('#say', () => speak(q.say));
+  on('#fine', () => { settle(q, { ok: true }, ms); nextQ(); });
+  on('#cont', () => { if (pending) settle(q, a, ms); nextQ(); });
+  $('#cont').focus();
 }
-const name = k => ITEMS[k] ? ITEMS[k].romaji : SPECIAL[k] || '';
 
 /* ================= 結算 ================= */
 const sec = ms => ms == null ? '—' : (ms / 1000).toFixed(1) + ' 秒';
@@ -357,10 +433,10 @@ function finish(early) {
 const LEVEL = { pass: ['可以上路', '看到招牌和菜單，能直接唸出來。'], slow: ['認得，但還要想', '正確率到了，速度還沒。繼續用智慧混合練到不用想。'], retry: ['再練一下', '先把下面答錯的字補起來再測一次。'] };
 function examIntro() {
   const n = engine.exam().length;
-  app.innerHTML = `<h1>實戰檢定</h1><p>檢查你能不能在真實情境用上五十音，而不只是「看過」。共 ${n} 題，中途不會告訴你對錯。</p>
+  app.innerHTML = `<h1>實戰檢定</h1><p>檢查你能不能在真實情境用上五十音，而不只是「看過」。共 ${n} 題，中途不顯示對錯；只有手寫被判錯時會停下來讓你確認。</p>
     <table style="border-collapse:collapse;width:100%;font-size:15px"><tr class="muted"><td>項目</td><td>正確率</td><td>反應時間</td></tr>
-    <tr><td style="padding:8px 0">單一假名</td><td>95% 以上</td><td>每題 2.3 秒內</td></tr><tr><td style="padding:8px 0">整個單字</td><td>85% 以上</td><td>每個假名 1 秒內</td></tr>
-    ${engine.audio ? '<tr><td style="padding:8px 0">聽音選字</td><td>66% 以上</td><td>不計</td></tr>' : ''}</table>
+    ${[['認讀假名', '90%', '2 秒內開始作答'], ...(db.set.draw ? [['寫得出來', '80%', '不計']] : []), ['讀出單字', '85%', '每個假名 1.5 秒內'], ...(engine.audio ? [['聽得出來', '75%', '不計']] : [])]
+      .map(r => `<tr><td style="padding:8px 0">${r[0]}</td><td>${r[1]} 以上</td><td>${r[2]}</td></tr>`).join('')}</table>
     <p class="muted">${engine.audio ? '會播放聲音，請戴耳機；不方便的話先在首頁切成靜音。' : '目前靜音，不考聽力。'}題目均勻抽樣，不會因為你弱就多考。</p>
     <div class="spacer"></div><button class="go big" id="go">開始檢定</button><button id="home">回首頁</button>`;
   on('#go', () => start('exam')); on('#home', home);
@@ -376,31 +452,66 @@ function examResult(log) {
   on('#more', () => start('mix')); on('#home', home); scrollTo(0, 0);
 }
 
-/* ================= 弱點圖表 ================= */
+/* ================= 教室：字表、發音、描寫 ================= */
 const lv = s => s === null ? 0 : s < 0.35 ? 1 : s < 0.6 ? 2 : s < 0.8 ? 3 : 4;
 const LV = ['沒練過', '生疏', '不穩', '還行', '熟練'];
-function chart(script) {
-  const groups = Object.keys(GROUPS).filter(g => g[0] === script);
-  const cell = k => { const s = engine.overall(k); return `<button class="cell lv${lv(s)}" data-k="${k}" aria-label="${k} ${LV[lv(s)]}">${ja(k)}<small>${ITEMS[k].romaji}</small></button>`; };
-  const col = { a: 1, i: 2, u: 3, e: 4, o: 5 };
-  app.innerHTML = `<div class="top"><h1>弱點圖表</h1><button id="home">回首頁</button></div>
-    <div class="row"><button data-s="h" class="${script === 'h' ? 'go' : ''}">平假名</button><button data-s="k" class="${script === 'k' ? 'go' : ''}">片假名</button></div>
-    <div>${Object.entries(SKILLS).map(([k, n]) => { const a = skillAvg(k); return `<div class="skill"><span>${n}</span><div class="bar"><i style="width:${pct(a.avg)}%"></i></div><span>${a.seen ? pct(a.avg) + '%' : '—'}</span></div>`; }).join('')}</div>
-    <div class="key">${LV.map((n, i) => `<span class="lv${i}">${n}</span>`).join('')}</div>
-    <div>${groups.map(g => `<h2>${GROUPS[g].slice(4)}${db.set.scope.includes(g) ? '' : '（未加入練習）'}</h2><div class="grid ${g.endsWith('yoon') ? 'g3' : ''}">${TABLE[g].map(row =>
-      row.map(k => { const c = g.endsWith('yoon') ? '' : `style="grid-column:${ITEMS[k].romaji === 'n' ? 3 : col[ITEMS[k].vowel]}"`; return cell(k).replace('<button', `<button ${c}`); }).join('')).join('')}</div>`).join('')}</div>`;
-  on('#home', home); on('[data-s]', b => chart(b.dataset.s)); on('[data-k]', b => detail(b.dataset.k)); scrollTo(0, 0);
+let playing = 0;
+$('#dlg').addEventListener('close', () => { $('#dlg').innerHTML = ''; });   // 不留下重複的按鈕和描寫格
+function playRow(keys) {                                 // 整行依序唸，唸到哪亮到哪
+  const run = ++playing, cell = k => document.querySelector('[data-k="' + k + '"]');
+  const step = i => {
+    document.querySelectorAll('.now').forEach(c => c.classList.remove('now'));
+    if (run !== playing || i >= keys.length || !cell(keys[i])) return;
+    cell(keys[i]).classList.add('now'); speak(toKata(keys[i]), () => setTimeout(() => step(i + 1), 250), () => step(keys.length));
+  };
+  step(0);
 }
-function detail(k) {
-  const it = ITEMS[k], st = db.stats[k] || {}, other = it.script === 'h' ? toKata(k) : toHira(k);
+function chart(script) {
+  playing++;
+  const groups = Object.keys(GROUPS).filter(g => g[0] === script), col = { a: 1, i: 2, u: 3, e: 4, o: 5 };
+  const cell = (k, small) => { const s = engine.overall(k); return '<button class="cell lv' + lv(s) + '" ' + (small ? '' : 'style="grid-column:' + (ITEMS[k].romaji === 'n' ? 3 : col[ITEMS[k].vowel]) + '"') + ' data-k="' + k + '" aria-label="' + k + ' ' + ITEMS[k].romaji + ' ' + LV[lv(s)] + '">' + ja(k) + '<small>' + ITEMS[k].romaji + '</small></button>'; };
+  app.innerHTML = '<div class="top"><h1>教室</h1><button id="home">回首頁</button></div>'
+    + '<div class="row"><button data-s="h" class="' + (script === 'h' ? 'go' : '') + '">平假名</button><button data-s="k" class="' + (script === 'k' ? 'go' : '') + '">片假名</button></div>'
+    + (canSpeak() ? '<p class="muted">點一個字看說明、聽發音、描寫；點右邊的 ▶ 聽整行。</p>' : '<p class="note">這支裝置沒有日文語音，所以聽不到發音。請到手機的語音／文字轉語音設定安裝日文。</p>')
+    + '<div>' + groups.map(g => '<h2>' + GROUPS[g].slice(4) + (db.set.scope.includes(g) ? '' : '（未加入練習）') + '</h2><div class="grid ' + (g.endsWith('yoon') ? 'g3' : '') + '">'
+      + TABLE[g].map((row, i) => row.map(k => cell(k, g.endsWith('yoon'))).join('') + (canSpeak() ? '<button class="play" data-r="' + g + ',' + i + '" aria-label="播放這一行">▶</button>' : '')).join('') + '</div>').join('') + '</div>'
+    + '<div><h2>顏色是你的熟練度</h2><div class="key" style="margin-bottom:12px">' + LV.map((n, i) => '<span class="lv' + i + '">' + n + '</span>').join('') + '</div>'
+    + Object.entries(SKILLS).map(([k, n]) => { const a = skillAvg(k); return '<div class="skill"><span>' + n + '</span><div class="bar"><i style="width:' + pct(a.avg) + '%"></i></div><span>' + (a.seen ? pct(a.avg) + '%' : '—') + '</span></div>'; }).join('') + '</div>';
+  on('#home', () => { playing++; speechStop(); home(); }); on('[data-s]', b => chart(b.dataset.s));
+  on('[data-k]', b => lesson(b.dataset.k));
+  on('[data-r]', b => { const [g, i] = b.dataset.r.split(','); playRow(TABLE[g][i]); });
+  scrollTo(0, 0);
+}
+function lesson(k) {
+  playing++;
+  const it = ITEMS[k], st = db.stats[k] || {}, other = it.script === 'h' ? toKata(k) : toHira(k), dlg = $('#dlg');
+  const list = Object.keys(GROUPS).filter(g => g[0] === it.script).flatMap(g => TABLE[g].flat()), at = list.indexOf(k);
   const mix = Object.entries(st.x || {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  const look = mix.length ? mix.map(m => m[0]) : [...(Kana.CONF[k] || [])].slice(0, 3);
-  $('#dlg').innerHTML = `<div class="faces"><div class="huge" lang="ja">${k}</div><div class="huge mincho" lang="ja">${k}</div></div>
-    <p style="text-align:center;font-size:20px"><b>${it.romaji}</b>${it.kind !== 'ext' ? `　${it.script === 'h' ? '片假名' : '平假名'} ${ja(other)}` : ''}${ORIGIN[k] ? `　字源「${ORIGIN[k]}」` : ''}</p>
-    ${Object.entries(SKILLS).filter(([s]) => st[s]).map(([s, n]) => `<div class="skill"><span>${n}</span><div class="bar"><i style="width:${pct(engine.strength(k, s))}%"></i></div><span>錯 ${st[s].w}</span></div>`).join('') || '<p class="muted">還沒練過這個字。</p>'}
-    ${look.length ? `<h2 style="margin-top:14px">${mix.length ? '你常搞混' : '容易搞混'}</h2>${look.map(o => `<p style="font-size:15px;margin-bottom:6px">${ja(`<b style="font-size:20px">${o}</b>`)} ${ITEMS[o].romaji}　${tipFor(k, o)}</p>`).join('')}` : ''}
-    <div class="row" style="margin-top:14px">${canSpeak() ? '<button id="say">🔊 發音</button>' : ''}<button class="go" id="close">關閉</button></div>`;
-  $('#dlg').showModal(); on('#say', () => speak(toKata(k))); on('#close', () => $('#dlg').close());
+  const look = mix.length ? mix.map(m => m[0]) : [...(Kana.CONF[k] || [])].sort((a, b) => !!tipFor(k, b) - !!tipFor(k, a)).slice(0, 3);
+  const words = Kana.WORDS.filter(w => w.t.includes(k)).sort((a, b) => a.t.length - b.t.length).slice(0, 3), cs = [...k];
+  dlg.innerHTML = '<div class="row"><button id="prev" ' + (at ? '' : 'disabled') + '>← ' + ja(list[at - 1] || '') + '</button><button id="next" ' + (at < list.length - 1 ? '' : 'disabled') + '>' + ja(list[at + 1] || '') + ' →</button><button id="close">關閉</button></div>'
+    + '<div class="faces" ' + (cs.length > 1 ? 'style="zoom:.62"' : '') + '><div class="huge" lang="ja">' + k + '</div><div class="huge mincho" lang="ja">' + k + '</div></div>'
+    + '<p style="text-align:center;font-size:20px"><b>' + it.romaji + '</b>' + (it.kind !== 'ext' ? '　' + (it.script === 'h' ? '片假名' : '平假名') + ' ' + ja(other) : '') + '</p>'
+    + '<p class="muted" style="text-align:center">' + [ORIGIN[k] && '來自漢字「' + ORIGIN[k] + '」', cs.map(c => Recog.strokeCount(c)).join(' + ') + ' 畫'].filter(Boolean).join('，') + '</p>'
+    + (canSpeak() ? '<div class="row" style="margin:12px 0"><button class="go" id="say">🔊 發音</button><button id="slow">慢速</button></div>' : '')
+    + (words.length ? '<h2>出現在</h2><div class="words">' + words.map((w, i) => '<button data-w="' + i + '"><span>' + ja('<b>' + w.w + '</b>') + '　' + w.m + '</span>' + (canSpeak() ? '<span>🔊</span>' : '') + '</button>').join('') + '</div>' : '')
+    + (look.length ? '<h2 style="margin-top:12px">' + (mix.length ? '你常搞混' : '容易搞混') + '</h2>' + look.map(o => '<p style="font-size:15px;margin-bottom:6px">' + ja('<b style="font-size:20px">' + o + '</b>') + ' ' + ITEMS[o].romaji + '　' + tipFor(k, o) + '</p>').join('') : '')
+    + '<h2 style="margin-top:12px">描寫</h2><div class="pads ' + (cs.length > 1 ? 'two' : '') + '">' + cs.map(() => '<div class="pad"></div>').join('') + '</div>'
+    + '<div class="row"><button id="guide">隱藏底字</button><button id="clear">重寫</button><button id="judge">看看像不像</button></div><p id="verdict" class="muted" style="min-height:26px;margin-top:6px"></p>';
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
+  const pads = [...dlg.querySelectorAll('.pad')].map((el, i) => new Pad(el, cs[i]));
+  if (soundOn()) speak(toKata(k));
+  on('#say', () => speak(toKata(k))); on('#slow', () => speak(toKata(k), null, null, 0.5));
+  on('[data-w]', b => speak(words[+b.dataset.w].w));
+  on('#prev', () => at && lesson(list[at - 1])); on('#next', () => at < list.length - 1 && lesson(list[at + 1])); on('#close', () => { speechStop(); dlg.close(); });
+  on('#guide', b => { const show = !pads[0].guide; pads.forEach((p, i) => { p.guide = show ? cs[i] : ''; p.paint(); }); b.textContent = show ? '隱藏底字' : '顯示底字'; });
+  on('#clear', () => { pads.forEach(p => p.clear()); $('#verdict').textContent = ''; });
+  on('#judge', () => {
+    if (pads.some(p => !p.strokes.length)) { $('#verdict').textContent = '先在格子裡寫寫看。'; return; }
+    ready(); const r = pads.map((p, i) => Recog.check(p.strokes, cs[i])), bad = r.find(x => !x.ok);
+    $('#verdict').innerHTML = !bad ? '認得出來，寫對了。' : bad.got && !cs.includes(bad.got) ? '看起來比較像 ' + ja('<b>' + bad.got + '</b>') + '，再試一次。' : '還認不太出來，照著底字再寫一次。';
+  });
 }
 
 /* ================= 設定 ================= */
@@ -409,6 +520,7 @@ function settings() {
   app.innerHTML = `<div class="top"><h1>設定</h1><button id="home">回首頁</button></div>
     <div><h2>練習範圍</h2>${Object.entries(GROUPS).map(([g, n]) => chk(`data-g="${g}"`, db.set.scope.includes(g), n)).join('')}<p class="muted" style="margin-top:6px">單字題只會用到範圍內的假名，範圍越大單字越多。目前 <b id="wc">${engine.words().length}</b> 個單字。</p></div>
     <div><h2>作答</h2><label class="set"><span>每輪題數</span><select id="len">${[10, 20, 40].map(n => `<option ${db.set.len === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    ${chk('id="draw"', db.set.draw, '手寫題（關掉後聽音改用打字）')}
     ${chk('id="fonts"', db.set.fonts, '隨機混入明體（招牌、書籍字形）')}</div>
     <div><h2>學習紀錄</h2><p class="muted">紀錄只存在這支裝置。換手機前請先匯出。</p>
     <div class="row" style="margin-top:8px"><button id="exp">匯出</button><button id="imp">匯入</button><button id="diag2">重新診斷</button></div>
@@ -420,6 +532,7 @@ function settings() {
     if (!v.length) { c.checked = true; return; }
     db.set.scope = v; save(); mkEngine(); $('#wc').textContent = engine.words().length;
   }));
+  $('#draw').addEventListener('change', e => { db.set.draw = e.target.checked; save(); });
   $('#fonts').addEventListener('change', e => { db.set.fonts = e.target.checked; save(); });
   $('#len').addEventListener('change', e => { db.set.len = +e.target.value; save(); });
   on('#exp', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db)], { type: 'application/json' })); a.download = 'kana-progress.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
@@ -434,8 +547,13 @@ function settings() {
   scrollTo(0, 0);
 }
 
-/* 電腦鍵盤：1～4 選答案 */
-addEventListener('keydown', e => { if (S && !S.done && /^[1-4]$/.test(e.key)) document.querySelector(`[data-o="${e.key - 1}"]`)?.click(); });
+/* 電腦鍵盤直接打字 */
+addEventListener('keydown', e => {
+  if (!S || S.done || S.q.input !== 'type' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^[a-zA-Z-]$/.test(e.key)) typeKey(e.key.toLowerCase());
+  else if (e.key === 'Backspace') { e.preventDefault(); typeKey('del'); }
+  else if (e.key === 'Enter') { e.preventDefault(); sendText(); }
+});
 
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('service-worker.js')
   .then(() => navigator.serviceWorker.ready).then(r => r.active && r.active.postMessage('heal')).catch(() => {}));

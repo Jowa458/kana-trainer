@@ -1,7 +1,7 @@
 /* 出題引擎測試：node test.js */
 const assert = require('assert');
 const K = require('./engine.js');
-const { ITEMS, WORDS, SPECIAL, ORIGIN, Engine, romanize, tokenize, heard, MODES } = K;
+const { ITEMS, WORDS, SPECIAL, ORIGIN, Engine, romanize, tokenize, checkGlyph, checkWord, byRomaji, MODES } = K;
 const all = Object.keys(K.GROUPS);
 let seed = 7; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 let clock = 1.8e12; const now = () => clock;
@@ -16,22 +16,27 @@ const R = w => romanize(tokenize(w));
 assert.deepEqual(['コーヒー', 'きっぷ', 'でんしゃ', 'きんえん', 'パーティー', 'とうきょう', 'マッチ'].map(R),
   ['koohii', 'kippu', 'densha', "kin'en", 'paatii', 'toukyou', 'matchi']);
 
-// 每種模式大量出題：恰一正解、選項不重複、同音字不並列
-for (const mode of Object.keys(MODES)) for (const scope of [all, ['h_base'], ['k_base'], ['h_yoon'], ['k_ext']]) {
-  const e = mk({}, { scope });
-  for (let i = 0; i < 1500; i++) {
+// 打字判定：每個假名、每個單字的標準拼法都要算對
+Object.keys(ITEMS).forEach(k => assert(checkGlyph(k, ITEMS[k].romaji).ok, k));
+const W = w => ({ w, t: tokenize(w) }), T = (w, s) => checkWord(W(w), s);
+WORDS.forEach(w => assert(checkWord(w, romanize(w.t)).ok, w.w + ' ' + romanize(w.t)));
+for (const [w, s] of [['コーヒー', 'ko-hi-'], ['コーヒー', 'kōhī'], ['しゃしん', 'syasin'], ['マッチ', 'macchi'], ['きんえん', 'kinnenn'], ['きんえん', "kin'en"],
+  ['とけい', 'tokee'], ['きょう', 'kyoo'], ['こんばんは', 'konbanwa'], ['てんぷら', 'tempura'], ['チケット', 'TIKETTO'], ['パーティー', 'paatii'], ['おおきい', 'ookii']]) assert(T(w, s).ok, w + ' ' + s);
+for (const [w, s, at, typed] of [['シャツ', 'shashi', 1, 'shi'], ['きって', 'kite', 1, ''], ['コーヒー', 'kohii', 1, ''], ['おばあさん', 'obasan', 2, ''], ['さかな', 'chikana', 0, 'chi'],
+  ['パーティー', 'paachii', 2, 'chi'], ['ねこ', 'reko', 0, 're']]) { const r = T(w, s); assert(!r.ok); assert.equal(r.at, at, w + s + JSON.stringify(r)); assert.equal(r.typed, typed); }
+assert.equal(checkGlyph('シ', 'tsu').picked, 'ツ'); assert(checkGlyph('ち', 'ti').ok && !checkGlyph('ティ', 'chi').ok && checkGlyph('ん', 'nn').ok && !checkGlyph('ぬ', '').ok);
+
+// 每種模式大量出題
+const wrong = q => q.key ? { ok: false, picked: null } : { ok: false, at: 0, typed: 'x' };
+for (const mode of Object.keys(MODES)) for (const scope of [all, ['h_base'], ['k_base'], ['h_yoon'], ['k_ext']]) for (const o of [{}, { draw: false }, { audio: false, draw: false }]) {
+  const e = mk({}, { scope, ...o });
+  for (let i = 0; i < 300; i++) {
     const q = e.next(mode);
-    if (q.type === 'spell') {
-      const left = q.tiles.slice(); q.word.t.forEach(t => { const j = left.indexOf(t); assert(j >= 0); left.splice(j, 1); });
-      left.forEach(x => assert(!q.word.t.some(t => ITEMS[t] && ITEMS[t].sound === ITEMS[x].sound)));
-      e.grade(q, { tokens: rand() < .7 ? q.word.t : [...q.word.t].reverse() }, 3000);
-    } else {
-      assert.equal(q.options.length, 4, `${mode} ${scope} ${q.type} ${q.key || q.word.w} 只有 ${q.options.length} 個選項`);
-      assert.equal(q.options.filter(o => o.ok).length, 1);
-      assert.equal(new Set(q.options.map(o => o.label)).size, 4);
-      if (q.key) assert.equal(new Set(q.options.map(o => ITEMS[o.key].sound)).size, 4);
-      e.grade(q, { option: rand() < .7 ? q.options.find(o => o.ok) : q.options[0] }, 1500);
-    }
+    assert(q.key ? ITEMS[q.write] : q.word.t.length); assert(q.limit > 0 && q.answer);
+    if (o.draw === false) assert.equal(q.input, 'type');
+    if (o.audio === false) assert(!K.TYPES[q.type].audio);
+    if (q.type === 'pair') assert.notEqual(ITEMS[q.write].script, ITEMS[q.key].script);
+    e.grade(q, rand() < .7 ? { ok: true } : wrong(q), 1500);
   }
 }
 
@@ -40,7 +45,7 @@ for (const mode of Object.keys(MODES)) for (const scope of [all, ['h_base'], ['k
   const e = mk({}, { scope: ['h_base', 'k_base'] }), bad = new Set(['シ', 'ツ', 'ぬ']); const seen = {};
   for (let i = 0; i < 3000; i++) {
     const q = e.next('read'); if (i > 500) seen[q.key] = (seen[q.key] || 0) + 1;
-    e.grade(q, { option: q.options.find(o => o.ok !== bad.has(q.key)) }, 900);
+    e.grade(q, { ok: !bad.has(q.key), picked: null }, 900);
   }
   const avg = l => l.reduce((a, k) => a + (seen[k] || 0), 0) / l.length;
   const hard = avg([...bad]), easy = avg(e.keys().filter(k => !bad.has(k)));
@@ -49,8 +54,8 @@ for (const mode of Object.keys(MODES)) for (const scope of [all, ['h_base'], ['k
 }
 // 答錯的題目第 3 題後回來；答對再於 8 題後複查
 {
-  const e = mk(), q = e.next('read'); e.grade(q, { option: q.options.find(o => !o.ok) }, 900);
-  const at = []; for (let i = 1; i <= 14; i++) { const n = e.next('read'); if (n.retry) { at.push([i, n.key]); } e.grade(n, { option: n.options.find(o => o.ok) }, 900); }
+  const e = mk(), q = e.next('read'); e.grade(q, wrong(q), 900);
+  const at = []; for (let i = 1; i <= 14; i++) { const n = e.next('read'); if (n.retry) { at.push([i, n.key]); } e.grade(n, { ok: true }, 900); }
   assert.deepEqual(at, [[3, q.key], [11, q.key]]);
 }
 // 答對但慢，熟練度封頂；久沒練會衰退；熟的衰退較慢
@@ -62,14 +67,13 @@ for (const mode of Object.keys(MODES)) for (const scope of [all, ['h_base'], ['k
 }
 // 單字答錯只怪看錯的那個字，並記住搞混對象
 {
-  const e = mk(); let q, o;
-  do { q = e.make('wread', WORDS.find(w => w.w === 'シャツ')); o = q.options.find(o => o.to); } while (!o);
-  e.grade(q, { option: o }, 2000);
-  assert.deepEqual(Object.keys(e.stats), [o.from]); assert.equal(e.stats[o.from].x[o.to], 1);
+  const e = mk(), w = WORDS.find(w => w.w === 'シャツ'), q = e.make('wread', w);
+  e.grade(q, checkWord(w, 'shashi'), 2000);
+  assert.deepEqual(Object.keys(e.stats), ['ツ']); assert.equal(e.stats['ツ'].x['シ'], 1);
 }
 // 檢定
-for (const audio of [true, false]) {
-  const e = mk({}, { audio, scope: ['h_base', 'k_base', 'h_daku', 'k_daku'] }), p = e.exam();
+for (const audio of [true, false]) for (const draw of [true, false]) {
+  const e = mk({}, { audio, draw, scope: ['h_base', 'k_base', 'h_daku', 'k_daku'] }), p = e.exam();
   assert.equal(p.length, 30); if (!audio) assert(!p.some(x => K.TYPES[x[0]].audio));
   const log = ms => p.map(([type, t]) => ({ type, ok: true, ms, len: t.t ? t.t.length : 1 }));
   assert.equal(e.examReport(log(900)).level, 'pass'); assert.equal(e.examReport(log(9000)).level, 'slow');
