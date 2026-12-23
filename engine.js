@@ -247,8 +247,18 @@
     return { ok: spellings(key).includes(text), picked: byRomaji(text, ITEMS[key].script) || null };
   };
 
+  /* 聽寫直接打假名時的判定。t 是正解的拍（['シャ','ツ']），指出第一個錯的拍、打成什麼、或漏了哪一拍 */
+  const checkKana = (t, text) => {
+    const got = tokenize(text);
+    if (text === t.join('')) return { ok: true };
+    const miss = got.length === t.length - 1 ? t.findIndex((_, i) => t.filter((x, j) => j !== i).join('') === text) : -1;
+    if (miss >= 0) return { ok: false, at: miss, typed: '', picked: null };
+    let at = 0; while (at < t.length - 1 && got[at] === t[at]) at++;
+    return { ok: false, at, typed: null, picked: ITEMS[got[at]] ? got[at] : null };
+  };
+
   /* ================= 題型 ================= */
-  // input：type 打拼音、draw 手寫
+  // input：type 打字（讀音題打拼音，聽寫題打假名）、draw 手寫
   const TYPES = {
     read:    { name: '認讀', skill: 'r', input: 'type', target: () => 2000 },
     recall:  { name: '默寫', skill: 'c', input: 'draw', target: () => 2500 },
@@ -495,5 +505,5 @@
   }
 
   return { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, CONF, TRICKY, WORDS, TYPES, SKILLS, MODES, FOCUS, FRESH, Engine,
-    LOOK, isSame, scriptTip, tokenize, romanize, tipFor, checkGlyph, checkWord, spellings, byRomaji, toKata, toHira };
+    LOOK, isSame, scriptTip, tokenize, romanize, tipFor, checkGlyph, checkWord, checkKana, spellings, byRomaji, toKata, toHira };
 });

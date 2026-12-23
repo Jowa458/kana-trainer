@@ -69,7 +69,13 @@
   .answered .typed { color:var(--sign-ink); background:var(--res-bg, transparent); border-color:var(--res, var(--line)); border-radius:8px 8px 0 0; } .answered .typed::after { display:none; }
   .answered .kb, .answered .links { opacity:.45; } .answered .pad { border:3px solid var(--res); }
   .want { font-size:14px; color:var(--sign-muted); margin-bottom:4px; } .want b { font-size:16px; color:#fff; background:#14212b; border-radius:6px; padding:2px 10px; margin-left:6px; } .miss .want { display:none; }
-  .typing .want { display:none; }
+  .kana50 { display:grid; grid-template-columns:repeat(10, 1fr); gap:5px 4px; margin-bottom:7px; } .kana50 button { min-height:44px; padding:0; font-size:20px; border-radius:7px; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+  .kana50 .fn { background:var(--line); font-size:14px; } .kana50 .hit { background:var(--route); color:var(--route-ink); }
+  .kana50 button { min-height:clamp(32px, 5.6vh, 44px) !important; }
+  /* 假名鍵盤比較高，題目牌壓扁，矮螢幕才不用捲動 */
+  #app:has(.kana50) { gap:10px; } #app:has(.kana50) .face { min-height:82px; flex-direction:row; flex-wrap:wrap; gap:4px 14px; padding:10px 12px; } #app:has(.kana50) .want { margin:0; }
+  #app:has(.kana50) #again { font-size:18px !important; min-width:0 !important; } #app:has(.kana50) #ans { min-height:0; } #app:has(.kana50) .band { min-height:46px; } #app:has(.kana50) .typed { min-height:44px; font-size:26px; }
+  @media (max-height:700px) { #app:has(.kana50) .foot { display:none; } #app:has(.kana50) .links .link { min-height:32px; padding:2px 4px; } }
   kbd { display:none; font:12px/1 inherit; font-family:inherit; opacity:.75; margin-left:6px; } @media (hover:hover) and (pointer:fine) { kbd { display:inline; } }
   .kb [data-pick], #docklinks [data-pick] { flex:2 1 0; font-size:17px; padding:0 4px; white-space:nowrap; } #dock .go[hidden] { display:none; } #docklinks:has([data-pick]) .links { flex:1 0 100%; }
   .rules { padding-left:22px; font-size:15px; } .rules li { margin-bottom:4px; }
@@ -170,15 +176,15 @@
 <script src="audio.js"></script>
 <script>
 'use strict';
-const VERSION = 'v6';
-const { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, TYPES, SKILLS, MODES, Engine, tipFor, toKata, toHira, checkGlyph, checkWord, LOOK, isSame, scriptTip } = Kana;
+const VERSION = 'v7';
+const { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, TYPES, SKILLS, MODES, Engine, tipFor, toKata, toHira, checkGlyph, checkWord, checkKana, LOOK, isSame, scriptTip } = Kana;
 const $ = s => document.querySelector(s), app = $('#app');
 const ja = (s, cls = '') => `<span lang="ja" class="${cls}">${s}</span>`;
 const on = (sel, fn) => document.querySelectorAll(sel).forEach(el => el.addEventListener('click', () => fn(el)));
 
 /* ================= 存檔（只存在這支手機的瀏覽器裡） ================= */
 const LS = 'kana-trainer-v1';
-const DEF = { stats: {}, set: { scope: ['h_base', 'k_base', 'h_daku', 'k_daku'], sound: true, script: 'both', fx: true, focus: 'normal', fresh: 'normal', types: Object.keys(TYPES), draw: true, hear: 'draw', kb: 'screen', fonts: true, len: 20 }, exams: [], day: '', today: 0, diag: false };
+const DEF = { stats: {}, set: { scope: ['h_base', 'k_base', 'h_daku', 'k_daku'], sound: true, script: 'both', fx: true, focus: 'normal', fresh: 'normal', types: Object.keys(TYPES), draw: true, hear: 'draw', kb: 'screen', jkb: 'screen', fonts: true, len: 20 }, exams: [], day: '', today: 0, diag: false };
 function clean(d) {                                 // 讀檔、匯入都走這裡，壞資料不進引擎
   const o = structuredClone(DEF);
   if (!d || typeof d !== 'object') return o;
@@ -197,6 +203,7 @@ function clean(d) {                                 // 讀檔、匯入都走這�
   if (typeof s.draw === 'boolean') o.set.draw = s.draw;
   if (['draw', 'type'].includes(s.hear)) o.set.hear = s.hear;
   if (['screen', 'native'].includes(s.kb)) o.set.kb = s.kb;
+  if (['screen', 'native'].includes(s.jkb)) o.set.jkb = s.jkb;
   if (typeof s.fonts === 'boolean') o.set.fonts = s.fonts;
   if (Number.isInteger(s.len) && s.len >= 5 && s.len <= 200) o.set.len = s.len;
   if (typeof s.fx === 'boolean') o.set.fx = s.fx;
@@ -282,7 +289,7 @@ function home() {
     <button class="big" id="room">教室：看筆順、聽發音</button>
     ${scriptSeg()}
     <div class="row" style="flex-wrap:nowrap"><button class="go big" id="mix">開始練習 ${db.set.len} 題</button><button id="setup" style="flex:none;min-height:56px;padding:0 16px">出題設定</button></div>
-    <div><div class="top" style="margin-bottom:8px"><h2 style="margin:0">聽寫</h2>${db.set.draw ? `<div class="seg"><button data-h="draw" class="${db.set.hear === 'draw' ? 'go' : ''}">手寫</button><button data-h="type" class="${db.set.hear === 'type' ? 'go' : ''}">打字</button></div>` : ''}</div>
+    <div><div class="top" style="margin-bottom:8px"><h2 style="margin:0">聽寫</h2>${db.set.draw ? `<div class="seg"><button data-h="draw" class="${db.set.hear === 'draw' ? 'go' : ''}">手寫</button><button data-h="type" class="${db.set.hear === 'type' ? 'go' : ''}">打假名</button></div>` : ''}</div>
       <div class="row"><button data-m="listen">🔊 單音</button><button data-m="dict">🔊 單字</button></div></div>
     <div><h2>只練一種能力</h2><div class="modes">
       ${Object.entries(MODES).filter(([k]) => !['mix', 'listen', 'dict'].includes(k) && (db.set.script === 'both' || !['pair', 'look'].includes(k)) && (db.set.draw || !['recall', 'pair'].includes(k))).map(([k, m]) => `<button data-m="${k}">${m.name}</button>`).join('')}
@@ -349,42 +356,61 @@ function drawQ(q) {
   drawInput(q);
 }
 function askText(q) {
-  if (q.type === 'listen') return q.input === 'draw' ? '寫出你聽到的音（' + SCRIPT(q.key) + '）' : '打出你聽到的音';
-  if (q.type === 'wlisten') return q.input === 'draw' ? '寫出你聽到的字（' + wordScript(q) + '，' + [...q.write].length + ' 格）' : '打出你聽到的字';
+  if (q.type === 'listen') return q.input === 'draw' ? '寫出你聽到的音（' + SCRIPT(q.key) + '）' : '用假名打出你聽到的音（' + SCRIPT(q.key) + '）';
+  if (q.type === 'wlisten') return q.input === 'draw' ? '寫出你聽到的字（' + wordScript(q) + '，' + [...q.write].length + ' 格）' : '用假名打出你聽到的字（' + [...q.write].length + ' 個字）';
   if (q.pick) return '打拼音，再選平假名或片假名';
   if (q.input !== 'draw') return ASK[q.type];
   const row = q.type === 'recall' && ROW_HINT[toHira(q.key)];
   return ASK[q.type] + '（' + SCRIPT(q.write) + (row ? '，' + row : '') + '）';
 }
+/* 聽寫練的是「聽到音、想起字」，所以打字時只收假名，不收羅馬字 */
+const kanaIn = q => q.input === 'type' && !!TYPES[q.type].audio;
+const wantScript = q => (q.word ? wordScript(q) : SCRIPT(q.write)) === '平假名' ? 'h' : 'k';
+const KANA50 = ['あかさたなはまやらわ', 'いきしちにひみ゛りー', 'うくすつぬふむゆるん', 'えけせてねへめ小れ⌫', 'おこそとのほもよろを'];
+const FN = { '゛': ['dak', '゛゜', '濁點、半濁點'], '小': ['small', '小', '變小字'], '⌫': ['del', '⌫', '刪除'] };
+const kana50 = sc => '<div class="kana50">' + KANA50.map(r => [...r].map(c => FN[c] ? '<button class="fn" data-c="' + FN[c][0] + '" aria-label="' + FN[c][2] + '">' + FN[c][1] + '</button>'
+  : (c = sc === 'k' ? toKata(c) : c, '<button lang="ja" data-c="' + c + '">' + c + '</button>')).join('')).join('') + '</div>';
+function typeKana(c) {
+  if (!S || S.done || !kanaIn(S.q)) return;
+  firstTouch();
+  const head = S.text.slice(0, -1), last = S.text.slice(-1);
+  if (c === 'del') S.text = head;
+  else if (c === 'small') S.text = head + (SMALL[last] || Object.keys(SMALL).find(k => SMALL[k] === last) || last);
+  else if (c === 'dak') {                                  // は → ば → ぱ → は
+    const b = last.normalize('NFD')[0] || '', o = [b, (b + '\u3099').normalize('NFC'), (b + '\u309a').normalize('NFC')].filter(x => ITEMS[x]);
+    if (o.length) S.text = head + o[(o.indexOf(last) + 1) % o.length];
+  } else S.text = (S.text + c).slice(0, 14);
+  $('#typed').textContent = S.text;
+}
 const switchHear = (q, to) => { db.set.hear = engine.hear = q.input = to; save(); S.first = null; drawInput(q); };
 function drawInput(q) {
   $('#sub').textContent = askText(q); S.text = '';
-  const native = q.input === 'type' && db.set.kb === 'native';
+  const jp = kanaIn(q), kbKey = jp ? 'jkb' : 'kb', native = q.input === 'type' && db.set[kbKey] === 'native';
   dock(native);
-  document.body.classList.toggle('typing', q.input === 'type');
   if (q.input === 'draw') return drawPad(q);
   const two = '<button type="button" class="go enter" data-pick="h">平假名<kbd>1</kbd></button><button type="button" class="go enter" data-pick="k">片假名<kbd>2</kbd></button>';
   $('#dock .go').hidden = !!q.pick;
-  const links = '<div class="links"><button class="link" id="kbmode">' + (native ? '改用畫面上的鍵盤' : '改用手機鍵盤') + '</button>'
+  const links = '<div class="links"><button class="link" id="kbmode">' + (native ? '改用畫面上的鍵盤' : jp ? '改用手機的日文鍵盤' : '改用手機鍵盤') + '</button>'
     + (TYPES[q.type].audio && db.set.draw ? '<button class="link" id="todraw">改用手寫</button>' : '') + '</div>';
   if (native) {
     $('#zone').innerHTML = ''; $('#docklinks').innerHTML = '<button type="button" id="dunno">不會</button>' + (q.pick ? two : '') + links;
-    $('#native').value = ''; $('#ime').textContent = ''; $('#native').focus({ preventScroll: true });
+    $('#native').value = ''; $('#ime').textContent = ''; $('#native').lang = jp ? 'ja' : 'en'; $('#native').placeholder = jp ? '用日文鍵盤打假名' : '點這裡打拼音'; $('#native').focus({ preventScroll: true });
   } else {
     $('#docklinks').innerHTML = '';
-    $('#zone').innerHTML = '<div class="typed" id="typed" aria-live="polite"></div><div class="kb">'
-      + ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map((r, i) => '<div>' + [...r].map(c => '<button data-c="' + c + '">' + c + '</button>').join('') + (i === 2 ? '<button data-c="-" aria-label="長音">-</button><button class="w" data-c="del" aria-label="刪除">⌫</button>' : '') + '</div>').join('')
+    $('#zone').innerHTML = '<div class="typed" id="typed" aria-live="polite" ' + (jp ? 'lang="ja"' : '') + '></div>' + (jp ? kana50(wantScript(q)) : '') + '<div class="kb">'
+      + (jp ? [] : ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']).map((r, i) => '<div>' + [...r].map(c => '<button data-c="' + c + '">' + c + '</button>').join('') + (i === 2 ? '<button data-c="-" aria-label="長音">-</button><button class="w" data-c="del" aria-label="刪除">⌫</button>' : '') + '</div>').join('')
       + '<div><button class="w" style="flex:1.4 1 0;max-width:none" id="dunno">不會</button>' + (q.pick ? two : '<button class="go enter" id="ok">送出</button>') + '</div></div>' + links;
     // pointerdown 比 click 快，連打不漏字
+    const type = jp ? typeKana : typeKey;
     document.querySelectorAll('[data-c]').forEach(b => {
-      b.addEventListener('pointerdown', e => { e.preventDefault(); b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 110); typeKey(b.dataset.c); });
-      b.addEventListener('click', e => { if (e.detail === 0) typeKey(b.dataset.c); });
+      b.addEventListener('pointerdown', e => { e.preventDefault(); b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 110); type(b.dataset.c); });
+      b.addEventListener('click', e => { if (e.detail === 0) type(b.dataset.c); });
     });
     on('#ok', () => sendText());
   }
   document.querySelectorAll('[data-pick]').forEach(b => { b.addEventListener('pointerdown', e => e.preventDefault()); b.addEventListener('click', () => sendText(b.dataset.pick)); });
   on('#dunno', () => submit({ ok: false, giveUp: true }));
-  on('#kbmode', () => { db.set.kb = native ? 'screen' : 'native'; save(); drawInput(q); });
+  on('#kbmode', () => { db.set[kbKey] = native ? 'screen' : 'native'; save(); drawInput(q); });
   on('#todraw', () => switchHear(q, 'draw'));
 }
 /* 手機鍵盤用的輸入框固定在 #app 外面，換題時不重建，鍵盤才不會一直收合 */
@@ -397,7 +423,8 @@ $('#native').addEventListener('input', e => {
   if (n) e.target.value = e.target.value.replace(/[12]\s*$/, '');
   firstTouch(); S.text = e.target.value.trim();
   if (n) return sendText(n[0][0] === '1' ? 'h' : 'k');
-  $('#ime').textContent = /[a-zāīūēō]/i.test(S.text) || !S.text || (TYPES[S.q.type].audio && /[ぁ-ヶ]/.test(S.text)) ? '' : '請把鍵盤切到英文，用拼音輸入。';
+  if (kanaIn(S.q)) { $('#ime').textContent = ''; return; }
+  $('#ime').textContent = /[a-zāīūēō]/i.test(S.text) || !S.text ? '' : '請把鍵盤切到英文，用拼音輸入。';
 });
 function typeKey(c) {
   if (!S || S.done || S.q.input !== 'type') return;
@@ -407,12 +434,20 @@ function typeKey(c) {
 }
 function sendText(script) {
   if (!S || S.done || !S.text) return;
-  const q = S.q, kana = /^[ぁ-ヶー]+$/.test(S.text);
+  const q = S.q;
+  if (kanaIn(q)) {
+    const sc = wantScript(q), t = S.text.normalize('NFC').replace(/\s/g, ''), tell = m => { $('#ime').textContent = m; };
+    if (/[a-z]/i.test(t)) return tell('這題要打日文假名。手機沒有日文鍵盤的話，請按下面「改用畫面上的鍵盤」。');
+    if (!/^[ぁ-ゖァ-ヶー]+$/.test(t)) return tell('請打假名，不要轉成漢字。');
+    if ([...t].some(c => c !== 'ー' && (c < 'ァ' ? 'h' : 'k') !== sc && !isSame(c))) return tell('這題要' + SCRIPTS[sc] + '，請在候選字裡選' + SCRIPTS[sc] + '。');
+    const full = sc === 'h' ? toHira(t) : toKata(t), a = checkKana(q.word ? q.word.t : [q.write], full);
+    a.kana = true; a.text = full; return submit(a);
+  }
+  const kana = /^[ぁ-ヶー]+$/.test(S.text);
   if (!kana && !/[a-zāīūēō]/i.test(S.text)) return;       // 注音等其他輸入法打出來的，不當成答錯
   let a;
-  if (kana && !TYPES[q.type].audio) { $('#ime').textContent = '這題要打拼音（英文字母）。'; return; }
-  if (kana) { const ok = toHira(S.text) === toHira(q.write); a = { ok, giveUp: !ok }; }   // 聽寫題也接受日文鍵盤直接打假名
-  else a = q.word ? checkWord(q.word, S.text) : checkGlyph(q.key, S.text);
+  if (kana) { $('#ime').textContent = '這題要打拼音（英文字母）。'; return; }
+  a = q.word ? checkWord(q.word, S.text) : checkGlyph(q.key, S.text);
   if (q.pick) {
     if (!script) { $('#sub').innerHTML = '<b style="font-size:16px;color:#b93424">還要選：這是平假名還是片假名？</b>'; return; }
     a.script = script;
@@ -527,7 +562,7 @@ function drawPad(q) {
   $('#zone').innerHTML = (word ? '<div class="slots">' + cs.map((c, i) => '<button data-n="' + i + '" aria-label="第 ' + (i + 1) + ' 格"><canvas width="96" height="96"></canvas></button>').join('') + '</div>' : '')
     + '<div class="pads ' + (!word && cs.length > 1 ? 'two' : '') + '">' + (word ? [0] : cs).map(() => '<div class="pad"></div>').join('') + '</div>'
     + '<div class="row"><button id="dunno">不會</button><button id="undo">退一筆</button><button id="clear">重寫</button><button class="go" id="ok" style="flex:1.6">送出</button></div>'
-    + (TYPES[q.type].audio ? '<div class="links"><button class="link" id="totype">改用打字</button></div>' : '');
+    + (TYPES[q.type].audio ? '<div class="links"><button class="link" id="totype">改用假名鍵盤</button></div>' : '');
   const pads = S.pads = [...document.querySelectorAll('#zone .pad')].map(el => new Pad(el));
   pads.forEach((p, i) => { p.onstart = () => { firstTouch(); last = i; }; });
   const show = n => {                                      // 單字：一次寫一格，上方縮圖可點回去改
@@ -636,7 +671,7 @@ function submit(a) {
   if (S.done) return;
   S.done = true;
   a.hint = S.hint;
-  const q = S.q, end = q.word && !a.ink ? performance.now() : S.first ?? performance.now(), ms = S.paused ? null : Math.max(0, end - S.t0);
+  const q = S.q, end = q.word && !a.ink && !a.kana ? performance.now() : S.first ?? performance.now(), ms = S.paused ? null : Math.max(0, end - S.t0);
   (S.pads || []).forEach(p => { p.lock = true; });
   // 手寫辨識可能看錯：判錯時先不計分，讓使用者有機會更正
   if (!a.ok && a.ink) { verdict(q, a, ms, null); return drawFix(q, a, ms); }
@@ -669,18 +704,21 @@ function drawFix(q, a, ms) {
   let mine = '';
   if (a.ink) mine = card('你寫的', '<div class="inks ' + (a.ink.length > 2 ? 'many' : '') + '">' + a.ink.map(() => '<canvas width="140" height="140"></canvas>').join('') + '</div>', a.got.includes('？') ? '有字看不出來' : '看起來像 ' + ja(a.got));
   else if (a.onlyScript) mine = card('你選的', a.script === 'h' ? toHira(q.key) : toKata(q.key), q.answer + '・' + SCRIPTS[a.script]);
+  else if (a.kana) mine = card('你打的', a.text, q.word ? '&nbsp;' : a.picked ? ITEMS[a.picked].romaji : '&nbsp;', !!q.word);
   else if (a.text) mine = card('你打的', a.text, !q.word && a.picked ? '那是 ' + ja('<b>' + a.picked + '</b>') : '&nbsp;', true, false);
   const tips = [];
   let key = q.word ? (a.at != null ? q.word.t[a.at] : null) : right, other = null;
   if (q.word && key) {
-    if (key === 'ー') tips.push('錯在長音「ー」：前一個母音要多停一拍' + (a.ink ? '，寫成一條橫線。' : '，所以母音打兩次。'));
-    else if (SPECIAL[key]) tips.push('錯在小小的「' + key + '」：這裡停一拍' + (a.ink ? '。' : '，下一個子音打兩次。'));
+    if (key === 'ー') tips.push('錯在長音「ー」：前一個母音要多停一拍' + (a.kana ? '。' : a.ink ? '，寫成一條橫線。' : '，所以母音打兩次。'));
+    else if (SPECIAL[key]) tips.push('錯在小小的「' + key + '」：這裡停一拍' + (a.ink || a.kana ? '。' : '，下一個子音打兩次。'));
     else {
       other = a.picked || (a.typed ? Kana.byRomaji(a.typed, ITEMS[key].script) : null);
       tips.push('錯在 ' + ja('<b>' + key + '</b>') + '（' + ITEMS[key].romaji + '）' + (other && other !== key ? '，你' + (a.ink ? '寫成 ' : '打成 ') + ja('<b>' + other + '</b>') + '（' + ITEMS[other].romaji + '）。' : a.typed === '' ? '，你漏掉了這一拍。' : '。'));
     }
   } else if (!q.word) other = a.ink ? (ITEMS[a.got] ? a.got : null) : a.picked;
-  if (key && other && other !== key) tips.push(tipFor(key, other));
+  const long = { 'うお': '長音的 o 聽起來像「お」，但多半寫成「う」。', 'いえ': '長音的 e 聽起來像「え」，但多半寫成「い」。', 'はわ': '這裡的 は 是助詞，唸 wa，但要寫成 は。' }[q.type === 'wlisten' ? key + other : ''];
+  if (long) tips.push(long);
+  else if (key && other && other !== key) tips.push(tipFor(key, other));
   if (a.wrongScript) tips.push((a.onlyScript ? '' : '另外，這是' + SCRIPT(q.key) + '。') + scriptTip(q.key));
   if (key && ORIGIN[key]) tips.push('字源：' + ja(key) + ' 來自漢字「' + ORIGIN[key] + '」。');
   const cardKey = ITEMS[key] ? key : null;
@@ -874,8 +912,8 @@ function settings() {
   const chk = (id, v, t) => `<label class="set"><span>${t}</span><input type="checkbox" ${id} ${v ? 'checked' : ''}></label>`;
   app.innerHTML = `<div class="top"><h1>設定</h1><button id="home">回首頁</button></div>
     <div><h2>作答</h2>
-    ${chk('id="draw"', db.set.draw, '手寫題（關掉後聽寫一律打字）')}
-    <label class="set"><span>打字方式</span><select id="kb"><option value="screen">畫面上的鍵盤</option><option value="native">手機鍵盤</option></select></label>
+    ${chk('id="draw"', db.set.draw, '手寫題（關掉後聽寫一律用假名鍵盤）')}
+    <label class="set"><span>打拼音用的鍵盤</span><select id="kb"><option value="screen">畫面上的鍵盤</option><option value="native">手機鍵盤</option></select></label>
     <p class="muted" style="padding:6px 0">接了實體鍵盤或用電腦時，兩種都能直接打，Enter 送出。</p>
     ${chk('id="fonts"', db.set.fonts, '隨機混入明體（招牌、書籍字形）')}
     ${chk('id="fx"', db.set.fx, '答對、答錯音效')}<p class="muted" style="padding:6px 0">首頁切成靜音時，音效也會關掉。</p>
@@ -904,8 +942,12 @@ function settings() {
 /* 電腦鍵盤直接打字 */
 addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.repeat && S && S.done && S.skip && !$('#dlg').open) { e.preventDefault(); return skip(); }
-  if (!S || S.done || S.q.input !== 'type' || e.target.id === 'native' || $('#dlg').open || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (db.set.kb === 'native') { if (/^[a-zA-Z-]$/.test(e.key)) $('#native').focus(); return; }
+  if (!S || S.done || S.q.input !== 'type' || e.target.id === 'native' || e.isComposing || $('#dlg').open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (kanaIn(S.q) && db.set.jkb === 'screen') {              // 聽寫：電腦鍵盤只接受刪除和送出
+    if (e.key === 'Backspace') { e.preventDefault(); typeKana('del'); } else if (e.key === 'Enter') { e.preventDefault(); sendText(); }
+    return;
+  }
+  if (db.set[kanaIn(S.q) ? 'jkb' : 'kb'] === 'native') { if (/^[a-zA-Z-]$/.test(e.key)) $('#native').focus(); return; }
   if (/^[a-zA-Z-]$/.test(e.key)) typeKey(e.key.toLowerCase());
   else if (e.key === 'Backspace') { e.preventDefault(); typeKey('del'); }
   else if (e.key === 'Enter') { e.preventDefault(); sendText(); }

@@ -26,6 +26,13 @@ for (const [w, s, at, typed] of [['シャツ', 'shashi', 1, 'shi'], ['きって'
   ['パーティー', 'paachii', 2, 'chi'], ['ねこ', 'reko', 0, 're']]) { const r = T(w, s); assert(!r.ok); assert.equal(r.at, at, w + s + JSON.stringify(r)); assert.equal(r.typed, typed); }
 assert.equal(checkGlyph('シ', 'tsu').picked, 'ツ'); assert(checkGlyph('ち', 'ti').ok && !checkGlyph('ティ', 'chi').ok && checkGlyph('ん', 'nn').ok && !checkGlyph('ぬ', '').ok);
 
+// 聽寫打假名：對、換錯字、漏促音、漏長音、大小字打錯，都要指到正確的那一拍
+WORDS.forEach(w => assert(K.checkKana(w.t, w.w).ok, w.w));
+for (const [w, s, at, typed, picked] of [['シャツ', 'シャシ', 1, null, 'シ'], ['きっぷ', 'きぷ', 1, '', null], ['コーヒー', 'コーヒ', 3, '', null], ['コーヒー', 'コヒー', 1, '', null],
+  ['きっぷ', 'きつぷ', 1, null, 'つ'], ['おばあさん', 'おばさん', 2, '', null], ['ねこ', 'ぬこ', 0, null, 'ぬ'], ['ねこ', 'ねこね', 1, null, 'こ']]) {
+  const r = K.checkKana(tokenize(w), s); assert(!r.ok); assert.deepEqual([r.at, r.typed, r.picked], [at, typed, picked], w + s + JSON.stringify(r));
+}
+
 // 每種模式大量出題
 const wrong = q => q.key ? { ok: false, picked: null } : { ok: false, at: 0, typed: 'x' };
 for (const mode of Object.keys(MODES)) for (const scope of [all, ['h_base'], ['k_base'], ['h_yoon'], ['k_ext']]) for (const o of [{}, { draw: false }, { audio: false, draw: false }]) {
