@@ -71,6 +71,14 @@ for (const mode of Object.keys(MODES)) for (const scope of [all, ['h_base'], ['k
   e.grade(q, checkWord(w, 'shashi'), 2000);
   assert.deepEqual(Object.keys(e.stats), ['ツ']); assert.equal(e.stats['ツ'].x['シ'], 1);
 }
+// 聽過提示才答對：熟練度封頂，而且會再考
+{
+  const e = mk(); for (let i = 0; i < 40; i++) { const q = e.make('read', 'あ'); e.grade(q, { ok: true, hint: true }, 100); }
+  assert(e.strength('あ', 'r') <= .55); assert.equal(e.retry.length, 1);
+}
+// 聽寫可切換手寫／打字；關掉手寫就一律打字
+assert.deepEqual([['draw', true], ['type', true], ['draw', false]].map(([hear, draw]) => ['listen', 'wlisten'].map(t => mk({}, { hear, draw }).make(t, t === 'listen' ? 'あ' : WORDS[0]).input).join()),
+  ['draw,draw', 'type,type', 'type,type']);
 // 檢定
 for (const audio of [true, false]) for (const draw of [true, false]) {
   const e = mk({}, { audio, draw, scope: ['h_base', 'k_base', 'h_daku', 'k_daku'] }), p = e.exam();

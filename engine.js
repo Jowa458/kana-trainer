@@ -234,18 +234,18 @@
     read:    { name: '認讀', skill: 'r', input: 'type', target: () => 2000 },
     recall:  { name: '默寫', skill: 'c', input: 'draw', target: () => 2500 },
     pair:    { name: '平片互換', skill: 'p', input: 'draw', target: () => 2500 },
-    listen:  { name: '聽音手寫', skill: 'l', input: 'draw', audio: true, target: () => 2500 },
+    listen:  { name: '單音聽寫', skill: 'l', input: 'draw', audio: true, target: () => 2500 },
     wread:   { name: '單字解碼', skill: 'r', input: 'type', word: true, target: n => 2000 + 800 * n },
-    wlisten: { name: '單字聽打', skill: 'l', input: 'type', word: true, audio: true, target: n => 2500 + 900 * n },
+    wlisten: { name: '單字聽寫', skill: 'l', input: 'draw', word: true, audio: true, target: n => 2500 + 900 * n },
   };
   const SKILLS = { r: '認讀', c: '默寫', l: '聽辨', p: '平片互換' };
   const MODES = {
     mix:    { name: '智慧混合', types: { read: 3, recall: 2, listen: 2, pair: 1, wread: 3, wlisten: 1 } },
     read:   { name: '認讀', types: { read: 1 } },
     recall: { name: '默寫', types: { recall: 1 } },
-    listen: { name: '聽音手寫', types: { listen: 1 } },
+    listen: { name: '單音聽寫', types: { listen: 1 } },
     word:   { name: '單字解碼', types: { wread: 1 } },
-    dict:   { name: '單字聽打', types: { wlisten: 1 } },
+    dict:   { name: '單字聽寫', types: { wlisten: 1 } },
     pair:   { name: '平片互換', types: { pair: 1 } },
     tricky: { name: '易混字', types: { read: 1, recall: 1 }, tricky: true },
   };
@@ -261,6 +261,7 @@
       this.now = opts.now || Date.now;
       this.scope = opts.scope || ['h_base', 'k_base', 'h_daku', 'k_daku'];
       this.audio = opts.audio !== false;
+      this.hear = opts.hear || 'draw';                        // 聽寫預設用手寫 draw 或打字 type
       this.draw = opts.draw !== false;                        // 關掉手寫時，默寫類題目不出
       this.reset();
     }
@@ -310,14 +311,14 @@
     /* ---- 產生指定題目 ---- */
     make(type, target) {
       const T = TYPES[type], q = { type, skill: T.skill, name: T.name, target, input: T.input };
+      if (T.audio) q.input = this.draw && this.hear === 'draw' ? 'draw' : 'type';
       if (T.word) {
-        return Object.assign(q, { word: target, limit: T.target(target.t.length), say: target.w, answer: romanize(target.t), prompt: type === 'wread' ? target.w : '' });
+        return Object.assign(q, { word: target, write: target.w, limit: T.target(target.t.length), say: target.w, answer: romanize(target.t), prompt: type === 'wread' ? target.w : '' });
       }
       const it = ITEMS[target];
       Object.assign(q, { key: target, limit: T.target(1), say: toKata(target), answer: it.romaji });
       q.write = type === 'pair' ? (it.script === 'h' ? toKata(target) : toHira(target)) : target;   // 手寫題要寫的字
       q.prompt = type === 'recall' ? it.romaji : type === 'listen' ? '' : target;
-      if (type === 'listen' && !this.draw) q.input = 'type';
       return q;
     }
 
@@ -388,7 +389,7 @@
     /* a：{ ok, picked } 單一假名；{ ok, at, typed } 單字；{ ok:false, giveUp:true } 不會。
        回傳 { ok, speed, blame:[{key,picked}] } */
     grade(q, a, ms) {
-      const speed = this.speedOf(q, ms), ok = a.ok, blame = [];
+      const speed = a.hint ? 'slow' : this.speedOf(q, ms), ok = a.ok, blame = [];   // 先聽了提示才答對，只算半熟
       if (ok) {
         if (q.key) this.bump(q.key, q.skill, true, speed);
         else new Set(q.word.t).forEach(t => this.bump(t, q.skill, true, speed, 0.5));
@@ -399,7 +400,7 @@
       else {
         // 只怪出錯的那一拍，並推回看成了哪個字
         const key = q.word.t[a.at];
-        blame.push({ key, picked: (ITEMS[key] && a.typed && byRomaji(a.typed, ITEMS[key].script)) || null, short: a.typed === '' });
+        blame.push({ key, picked: a.picked || (ITEMS[key] && a.typed && byRomaji(a.typed, ITEMS[key].script)) || null, short: a.typed === '' });
       }
       blame.forEach(b => {
         this.bump(b.key, q.skill, false, speed, b.scale);
@@ -412,7 +413,8 @@
         this.retry = this.retry.filter(r => r.type !== q.type || r.target !== q.target);
         this.retry.push({ type: q.type, target: q.target, stage, gap, due: this.count + gap });
       };
-      if (!ok) again(1, q.gap && q.retry === 1 ? Math.min(q.gap * 2, 12) : 3);   // 連錯就把間隔拉長，免得卡在同幾個字
+      if (ok && a.hint) again(1, 5);
+      else if (!ok) again(1, q.gap && q.retry === 1 ? Math.min(q.gap * 2, 12) : 3);   // 連錯就把間隔拉長，免得卡在同幾個字
       else if (q.retry === 1) again(2, 8);
       return { ok, speed, blame };
     }

@@ -9,12 +9,13 @@
   const COUNT = {};
   [...HIRA].forEach((k, i) => { COUNT[k] = +N_H[i]; });
   [...KATA].forEach((k, i) => { COUNT[k] = +N_K[i]; });
-  const BIG = { 'ゃ': 'や', 'ゅ': 'ゆ', 'ょ': 'よ', 'ャ': 'ヤ', 'ュ': 'ユ', 'ョ': 'ヨ', 'ァ': 'ア', 'ィ': 'イ', 'ェ': 'エ', 'ォ': 'オ' };
+  const BIG = { 'ゃ': 'や', 'ゅ': 'ゆ', 'ょ': 'よ', 'っ': 'つ', 'ッ': 'ツ', 'ャ': 'ヤ', 'ュ': 'ユ', 'ョ': 'ヨ', 'ァ': 'ア', 'ィ': 'イ', 'ェ': 'エ', 'ォ': 'オ' };
   const split = ch => {                                   // ガ → [カ, 2]；パ → [ハ, 1]
     const d = (BIG[ch] || ch).normalize('NFD');
     return [d[0], d[1] === '\u3099' ? 2 : d[1] === '\u309A' ? 1 : 0];
   };
-  const strokeCount = ch => { const [b, m] = split(ch); return COUNT[b] + m; };
+  const strokeCount = ch => {
+    if (ch === 'ー') return 1; const [b, m] = split(ch); return COUNT[b] + m; };
 
   /* ---- 特徵 ---- */
   const G = 8, D = 4;
@@ -132,6 +133,7 @@
   function check(strokes, ch) {
     strokes = strokes.filter(s => s.length);
     if (!strokes.length) return { ok: false, got: null };
+    if (ch === 'ー') { const b = box(strokes.flat()), ok = strokes.length === 1 && b.x1 - b.x0 > (b.y1 - b.y0) * 2.5; return { ok, got: ok ? 'ー' : null }; }
     const [want, mark] = split(ch), [body, m] = takeMark(strokes);
     const other = String.fromCharCode(want.charCodeAt(0) + (HIRA.includes(want) ? 0x60 : -0x60));
     const r = rank(body, (HIRA.includes(want) ? HIRA : KATA) + ('へヘりリ'.includes(want) ? '' : other)), best = r[0], mine = r.find(x => x[0] === want);
