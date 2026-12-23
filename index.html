@@ -65,9 +65,10 @@
   .sign.miss { animation:shake .32s; } @keyframes shake { 20% { transform:translateX(-7px); } 45% { transform:translateX(6px); } 70% { transform:translateX(-4px); } }
   .sign.miss .face { min-height:104px; } .sign.miss #ans { display:none; }
   .track.dots { display:flex; gap:1px; height:15px; border-top:3px solid var(--sign); background:var(--sign); } .dots u { flex:1; background:var(--track); } .dots:has(> :nth-child(61)) { gap:0; }
-  .dots .fast, .dots .ok { background:#1d7f4e; } .dots .slow { background:#e0a021; } .dots .miss { background:#c23a2b; } .dots .done { background:#0079b8; } .dots .cur { background:var(--sign-ink); }
+  .dots .fast, .dots .ok { background:#1d7f4e; } .dots .slow { background:#e0a021; } .dots .miss { background:#c23a2b; } .dots .cur { background:var(--sign-ink); }
   .answered .typed { color:var(--sign-ink); background:var(--res-bg, transparent); border-color:var(--res, var(--line)); border-radius:8px 8px 0 0; } .answered .typed::after { display:none; }
   .answered .kb, .answered .links { opacity:.45; } .answered .pad { border:3px solid var(--res); }
+  #mute { min-height:36px; padding:4px 10px; font-size:15px; }
   .want { font-size:14px; color:var(--sign-muted); margin-bottom:4px; } .want b { font-size:16px; color:#fff; background:#14212b; border-radius:6px; padding:2px 10px; margin-left:6px; } .miss .want { display:none; }
   .kana50 { display:grid; grid-template-columns:repeat(10, 1fr); gap:5px 4px; margin-bottom:7px; } .kana50 button { min-height:44px; padding:0; font-size:20px; border-radius:7px; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
   .kana50 .fn { background:var(--line); font-size:14px; } .kana50 .hit { background:var(--route); color:var(--route-ink); }
@@ -176,7 +177,7 @@
 <script src="audio.js"></script>
 <script>
 'use strict';
-const VERSION = 'v7';
+const VERSION = 'v8';
 const { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, TYPES, SKILLS, MODES, Engine, tipFor, toKata, toHira, checkGlyph, checkWord, checkKana, LOOK, isSame, scriptTip } = Kana;
 const $ = s => document.querySelector(s), app = $('#app');
 const ja = (s, cls = '') => `<span lang="ja" class="${cls}">${s}</span>`;
@@ -294,7 +295,8 @@ function home() {
     <div><h2>只練一種能力</h2><div class="modes">
       ${Object.entries(MODES).filter(([k]) => !['mix', 'listen', 'dict'].includes(k) && (db.set.script === 'both' || !['pair', 'look'].includes(k)) && (db.set.draw || !['recall', 'pair'].includes(k))).map(([k, m]) => `<button data-m="${k}">${m.name}</button>`).join('')}
     </div></div>
-    <div class="row"><button id="exam">實戰檢定${last ? `（上次 ${pct(last.acc)}%）` : ''}</button><button id="set">設定</button></div>`;
+    <div class="row"><button id="exam">實戰檢定${last ? `（上次 ${pct(last.acc)}%）` : ''}</button><button id="set">設定</button></div>
+    <p class="muted" style="text-align:center">版本 ${VERSION}</p>`;
   on('#snd', () => { db.set.sound = !db.set.sound; save(); home(); });
   on('#grow', () => { ['h', 'k'].forEach(s => { if (db.set.scope.includes(s + '_base')) db.set.scope.push(s + '_yoon'); }); save(); home(); });
   on('[data-h]', b => { db.set.hear = b.dataset.h; save(); home(); });
@@ -324,7 +326,8 @@ function nextQ() {
   S.serif = db.set.fonts && Math.random() < 0.35;
   drawQ(q);
   S.t0 = performance.now();
-  if (TYPES[q.type].audio) {
+  if (TYPES[q.type].audio && !db.set.sound) { S.paused = true; $('#sub').textContent = '靜音中，要聽請按「再聽一次」。'; }
+  else if (TYPES[q.type].audio) {
     const id = S.i, sess = S;
     speak(q.say, () => { if (S === sess && S.i === id && !S.done) S.t0 = Math.min(performance.now(), S.first ?? Infinity); },
       () => { if (S === sess && S.i === id && !S.done) { S.paused = true; $('#sub').textContent = '沒有自動播放，請點上面的喇叭。'; } });
@@ -340,13 +343,14 @@ function drawQ(q) {
     : q.type === 'recall' ? '<div class="kana" style="font-size:64px">' + q.prompt + '</div>'
     : '<div class="kana ' + (S.serif ? 'mincho' : '') + '" lang="ja" style="font-size:' + (T.word ? (len > 6 ? 34 : len > 4 ? 48 : 58) : q.input === 'draw' ? 72 : 104) + 'px">' + q.prompt + '</div>';
   const want = q.input === 'draw' || T.audio ? (q.word ? wordScript(q) : SCRIPT(q.write)) : '';
-  app.innerHTML = '<div class="top"><button class="link" id="quit">結束</button><span class="muted">' + q.name + (q.retry ? '・再試一次' : '') + '</span></div>'
+  app.innerHTML = '<div class="top"><button class="link" id="quit">結束</button><span class="muted">' + q.name + (q.retry ? '・再試一次' : '') + '</span><button id="mute" aria-label="聲音開關">' + (db.set.sound ? '🔊' : '🔇 靜音中') + '</button></div>'
     + '<div class="sign" id="sign"><div class="face">' + (want ? '<div class="want">寫<b>' + want + '</b></div>' : '') + face + '<div id="ans">'
     + (T.audio || S.kind === 'exam' ? '' : '<button class="link" id="hint" style="color:var(--sign-muted)">🔊 聽發音</button>') + '</div></div><div class="band" id="sub" aria-live="polite"></div>'
     + '<div class="track dots" id="dots">' + dots() + '</div>'
     + '<div class="foot"><span>' + (S.prev ? '上一題 ' + S.prev : '&nbsp;') + '</span><span>' + (S.i + 1) + ' / ' + S.total + '</span></div></div>'
     + '<div class="spacer"></div><div id="zone"></div>';
   on('#quit', () => S.log.length && S.kind !== 'exam' ? finish(true) : home());
+  on('#mute', b => { db.set.sound = !db.set.sound; save(); if (S.kind === 'mix') engine.audio = db.set.sound; if (!db.set.sound) { speechStop(); fxPlayer.pause(); } else fx('ok'); b.textContent = db.set.sound ? '🔊' : '🔇 靜音中'; });
   on('#again', () => speak(q.say));
   $('#sign').addEventListener('click', e => { if (!e.target.closest('button')) skip(); });
   on('#hint', () => {                                    // 想不起來可以先聽；讀音題聽了就等於看到答案，只算半熟
@@ -605,10 +609,8 @@ function judgeInk(q, cs, ink) {
 
 /* ================= 對答案 ================= */
 /* ================= 答題回饋 ================= */
-/* 音效用合成的，不另外下載檔案。答對「叮咚」、答錯低沉兩聲；首頁切靜音時一起關 */
-let actx = null;
-const wake = () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume(); } catch (e) { actx = null; } };
-addEventListener('pointerup', wake, true); addEventListener('keydown', wake, true);
+/* 音效在開啟時合成好，用和發音相同的方式播放，兩者才會一起有聲、一起沒聲。答對「叮咚」、答錯低沉兩聲 */
+const fxUrl = {}, fxPlayer = new Audio();
 const TONES = {                                            // [頻率, 開始, 長度, 音量]
   fast: [[1319, 0, .16, .2], [1047, .11, .2, .2], [1568, .24, .38, .2]],
   ok: [[1319, 0, .18, .2], [1047, .14, .4, .2]],
@@ -626,10 +628,21 @@ function playTones(ctx, kind) {
     o.connect(lp).connect(g).connect(ctx.destination); o.start(t); o.stop(t + len + .02);
   });
 }
+function toWav(d, rate) {
+  const b = new DataView(new ArrayBuffer(44 + d.length * 2)), str = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); b.setUint32(4, 36 + d.length * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); str(36, 'data'); b.setUint32(40, d.length * 2, true);
+  d.forEach((x, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
+  return URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
+}
+const fxReady = Promise.all(Object.keys(TONES).map(async k => {
+  const C = window.OfflineAudioContext || window.webkitOfflineAudioContext, end = Math.max(...TONES[k].map(t => t[1] + t[2])) + .05, c = new C(1, Math.ceil(end * 44100), 44100);
+  playTones(c, k); fxUrl[k] = toWav((await c.startRendering()).getChannelData(0), 44100);
+})).catch(() => {});
 function fx(kind) {
   if (!db.set.sound || !db.set.fx) return;
   if (kind === 'miss' && navigator.vibrate) navigator.vibrate([40, 60, 40]);
-  wake(); if (actx) playTones(actx, kind);
+  if (fxUrl[kind]) { fxPlayer.src = fxUrl[kind]; fxPlayer.play().catch(() => {}); }
 }
 const MARK = {
   fast: '<circle cx="50" cy="50" r="42"/><circle cx="50" cy="50" r="24"/>', ok: '<circle cx="50" cy="50" r="40"/>',
@@ -639,7 +652,7 @@ const mark = k => '<svg viewBox="0 0 100 100" aria-hidden="true">' + MARK[k] + '
 const kindOf = x => !x.ok ? 'miss' : x.speed;
 /* 進度條：一題一格，顏色就是那題的結果 */
 function dots() {
-  return Array.from({ length: S.total }, (_, i) => '<u class="' + (S.log[i] ? (S.kind === 'exam' ? 'done' : kindOf(S.log[i])) : i === S.i && !S.done ? 'cur' : '') + '"></u>').join('');
+  return Array.from({ length: S.total }, (_, i) => '<u class="' + (S.log[i] ? kindOf(S.log[i]) : i === S.i && !S.done ? 'cur' : '') + '"></u>').join('');
 }
 const OFTEN = ['之後少出現', '還會適度出現', '之後會常出現'];
 /* 題目牌變成結果牌。g 是計分結果；手寫待確認時還沒有 g */
@@ -676,7 +689,12 @@ function submit(a) {
   // 手寫辨識可能看錯：判錯時先不計分，讓使用者有機會更正
   if (!a.ok && a.ink) { verdict(q, a, ms, null); return drawFix(q, a, ms); }
   const g = settle(q, a, ms);
-  if (S.kind === 'exam') return nextQ();
+  if (S.kind === 'exam') {
+    const kind = g.ok ? 'ok' : 'miss', sess = S;
+    $('#sign').classList.add('res', kind); $('#dots').innerHTML = dots(); $('#sub').innerHTML = '<span class="vm">' + mark(kind) + '</span><b>' + (g.ok ? '答對' : '答錯') + '</b>';
+    fx(kind); S.skip = true; tick = setTimeout(() => { if (S === sess) nextQ(); }, 650);
+    return;
+  }
   verdict(q, a, ms, g);
   if (!a.ok) return drawFix(q, a, ms);
   if (a.ink && !q.word) S.pads.forEach((p, i) => { p.guide = [...q.write][i]; p.paint(); });
@@ -762,7 +780,7 @@ function finish(early) {
 const LEVEL = { pass: ['可以上路', '看到招牌和菜單，能直接唸出來。'], slow: ['認得，但還要想', '正確率到了，速度還沒。繼續用智慧混合練到不用想。'], retry: ['再練一下', '先把下面答錯的字補起來再測一次。'] };
 function examIntro() {
   const n = engine.exam().length;
-  app.innerHTML = `<h1>實戰檢定</h1><p>檢查你能不能在真實情境用上五十音，而不只是「看過」。共 ${n} 題，中途不顯示對錯；只有手寫被判錯時會停下來讓你確認。</p>
+  app.innerHTML = `<h1>實戰檢定</h1><p>檢查你能不能在真實情境用上五十音，而不只是「看過」。共 ${n} 題，每題只提示對錯，不講解也不給發音提示；只有手寫被判錯時會停下來讓你確認。</p>
     <table style="border-collapse:collapse;width:100%;font-size:15px"><tr class="muted"><td>項目</td><td>正確率</td><td>反應時間</td></tr>
     ${[['認讀假名', '90%', '2 秒內開始作答'], ...(db.set.draw ? [['寫得出來', '80%', '不計']] : []), ['讀出單字', '85%', '每個假名 1.5 秒內'], ...(engine.audio ? [['聽得出來', '75%', '不計']] : [])]
       .map(r => `<tr><td style="padding:8px 0">${r[0]}</td><td>${r[1]} 以上</td><td>${r[2]}</td></tr>`).join('')}</table>
@@ -865,6 +883,7 @@ function lesson(k) {
     if (pads.some(p => !p.strokes.length)) { $('#verdict').textContent = '先在格子裡寫寫看。'; return; }
     ready(); const r = pads.map((p, i) => Recog.check(p.strokes, cs[i])), bad = r.find(x => !x.ok);
     const advice = !bad && pads.map((p, i) => orderAdvice(cs[i], p.strokes)).find(Boolean);
+    fx(!bad ? advice ? 'slow' : 'ok' : 'miss');
     $('#verdict').innerHTML = !bad ? (advice ? '字形對了，但' + advice : '字形和筆順都對。') : bad.got && !cs.includes(bad.got) ? '看起來比較像 ' + ja('<b>' + bad.got + '</b>') + '，再試一次。' : '還認不太出來，照著底字再寫一次。';
   });
 }
