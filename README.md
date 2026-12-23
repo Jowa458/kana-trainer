@@ -16,6 +16,7 @@
 |---|---|
 | `engine.js` | 假名、單字資料與出題引擎 |
 | `recog.js` | 手寫辨識 |
+| `strokes.js` | 筆順資料 |
 | `index.html` | 畫面 |
 | `service-worker.js` | 離線快取 |
 | `test.js` | 引擎測試，執行 `node test.js` |
@@ -24,3 +25,7 @@
 新增單字：在 `engine.js` 的 `WORDS` 加上 `單字=意思`。
 
 紀錄只存在手機瀏覽器內，不會上傳。
+
+## 授權
+
+`strokes.js` 的筆順資料取自 [KanjiVG](https://kanjivg.tagaini.net)，© Ulrich Apel，採用 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)；該檔案以相同授權釋出。

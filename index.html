@@ -102,8 +102,15 @@
   select { font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px; }
   dialog { margin:auto; width:min(92vw,420px); border:0; border-radius:14px; padding:18px; background:var(--panel); color:var(--ink); }
   dialog::backdrop { background:rgba(5,12,18,.6); }
-  dialog .huge { font-size:92px; font-weight:700; line-height:1.2; }
-  .faces { display:flex; justify-content:center; gap:26px; }
+  .order { display:flex; justify-content:center; gap:8px; margin-top:12px; }
+  .order svg { width:min(210px, 58vw); aspect-ratio:1; background:var(--sign); border:1px solid var(--line); border-radius:10px; }
+  .order.two svg { width:calc(50% - 4px); }
+  .so-bg, .so-ink { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:6; }
+  .so-bg { stroke:#dfe6ea; } .so-ink { stroke:#14212b; } .so-ink.cur { stroke:#0079b8; }
+  .so-n { font:700 9px -apple-system,sans-serif; fill:#c23a2b; text-anchor:middle; dominant-baseline:central; }
+  .so-grid { stroke:#dfe6ea; stroke-width:.6; stroke-dasharray:2.5 2.5; }
+  .versus .order { margin-top:4px; } .versus .order svg { width:96px; } .versus .order.two svg { width:62px; }
+  .faces { display:flex; justify-content:center; align-items:baseline; gap:18px; font-size:34px; font-weight:700; line-height:1.4; margin-top:6px; } .faces small { font-size:13px; font-weight:400; color:var(--muted); }
   .note { border-left:4px solid var(--route); padding:4px 0 4px 12px; font-size:14px; }
   ul.miss { list-style:none; } ul.miss li { padding:8px 0; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:12px; }
   ul.miss [lang=ja] { font-size:20px; font-weight:600; }
@@ -116,9 +123,10 @@
 <dialog id="dlg"></dialog>
 <script src="engine.js"></script>
 <script src="recog.js"></script>
+<script src="strokes.js"></script>
 <script>
 'use strict';
-const VERSION = 'v2';
+const VERSION = 'v3';
 const { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, TYPES, SKILLS, MODES, Engine, tipFor, toKata, toHira, checkGlyph, checkWord } = Kana;
 const $ = s => document.querySelector(s), app = $('#app');
 const ja = (s, cls = '') => `<span lang="ja" class="${cls}">${s}</span>`;
@@ -210,7 +218,7 @@ function home() {
     ${grow ? '<p class="note">清音和濁音已經穩了，可以加入拗音（きゃ、シュ…）。<br><button id="grow" style="margin-top:8px">加入拗音</button></p>' : ''}
     <div class="spacer"></div>
     ${db.diag ? '' : `<button class="big" id="diag">快速診斷（${engine.diagnostic().length} 字各認一次）</button>`}
-    <button class="big" id="room">教室：看字形、聽發音</button>
+    <button class="big" id="room">教室：看筆順、聽發音</button>
     <button class="go big" id="mix">開始練習 ${db.set.len} 題</button>
     <div><h2>只練一種能力</h2><div class="modes">
       ${Object.entries(MODES).filter(([k]) => k !== 'mix' && (engine.audio || !['listen', 'dict'].includes(k)) && (db.set.draw || !['recall', 'pair'].includes(k))).map(([k, m]) => `<button data-m="${k}">${m.name}</button>`).join('')}
@@ -294,10 +302,72 @@ function sendText() {
 // 單一假名只計「看到 → 開始動手」的時間，打字或寫字快慢不影響
 const firstTouch = () => { if (S.first == null) S.first = performance.now(); };
 
+/* ================= 筆順（資料來自 KanjiVG） ================= */
+// 編號放在每一筆起點旁邊，往筆畫反方向退一點才不會壓到線
+function strokeNumbers(ch) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'path'), placed = [];
+  return STROKES[ch].map(d => {
+    el.setAttribute('d', d);
+    const a = el.getPointAtLength(0), b = el.getPointAtLength(Math.min(12, el.getTotalLength())), l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    let x = a.x - (b.x - a.x) / l * 8.5, y = a.y - (b.y - a.y) / l * 8.5;
+    while (placed.some(p => Math.hypot(p[0] - x, p[1] - y) < 9)) { x -= 4; y += 4; }
+    x = Math.min(103, Math.max(6, x)); y = Math.min(103, Math.max(6, y));
+    placed.push([x, y]); return [x, y];
+  });
+}
+class StrokeOrder {
+  constructor(el, chars) {
+    this.run = 0; this.at = 0;
+    el.className = 'order' + (chars.length > 1 ? ' two' : '');
+    el.innerHTML = chars.map(c => '<svg viewBox="0 0 109 109" role="img" aria-label="' + c + ' 的筆順，共 ' + STROKES[c].length + ' 畫"><path class="so-grid" d="M54.5 0V109M0 54.5H109"/>'
+      + STROKES[c].map(d => '<path class="so-bg" d="' + d + '"/>').join('') + STROKES[c].map(d => '<path class="so-ink" d="' + d + '"/>').join('')
+      + strokeNumbers(c).map(([x, y], i) => '<text class="so-n" x="' + x + '" y="' + y + '">' + (i + 1) + '</text>').join('') + '</svg>').join('');
+    this.ink = [...el.querySelectorAll('.so-ink')]; this.num = [...el.querySelectorAll('.so-n')]; this.el = el;
+    this.show(this.ink.length);
+  }
+  show(n) { this.at = n; this.ink.forEach((p, i) => { p.getAnimations().forEach(a => a.cancel()); p.style.visibility = i < n ? '' : 'hidden'; p.classList.remove('cur'); this.num[i].style.visibility = i < n ? '' : 'hidden'; }); }
+  // 節奏用計時器控制，動畫只負責畫面：就算瀏覽器暫停動畫，也不會卡在某一筆
+  async draw(i, run) {
+    const p = this.ink[i], len = p.getTotalLength(), ms = 260 + len * 6;
+    this.at = i + 1; p.style.visibility = this.num[i].style.visibility = ''; p.classList.add('cur');
+    const a = p.animate([{ strokeDasharray: len + ' ' + (len + 20), strokeDashoffset: len }, { strokeDasharray: len + ' ' + (len + 20), strokeDashoffset: 0 }], { duration: ms, easing: 'ease-in-out' });
+    await new Promise(r => setTimeout(r, ms));
+    if (run !== this.run) return false;
+    a.cancel(); p.classList.remove('cur');
+    return true;
+  }
+  async play() {
+    const run = ++this.run; this.show(0);
+    for (let i = 0; i < this.ink.length; i++) {
+      if (!this.el.isConnected || !(await this.draw(i, run))) return;
+      await new Promise(r => setTimeout(r, 180)); if (run !== this.run) return;
+    }
+  }
+  step() { const run = ++this.run, n = this.at >= this.ink.length ? 0 : this.at; this.show(n); this.draw(n, run); }   // 一次看一筆
+}
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* 描寫時檢查筆畫數、順序與方向；沒問題回傳空字串 */
+function orderAdvice(ch, strokes) {
+  const ref = STROKES[ch].map(d => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'path'); e.setAttribute('d', d); const l = e.getTotalLength(); return [0, .5, 1].map(t => { const p = e.getPointAtLength(l * t); return [p.x, p.y]; }); });
+  if (strokes.length !== ref.length) return ja(ch) + ' 是 ' + ref.length + ' 畫，你寫了 ' + strokes.length + ' 畫。';
+  const mine = strokes.map(s => [s[0], s[s.length >> 1], s[s.length - 1]]);
+  const norm = (list, all) => { const xs = all.map(p => p[0]), ys = all.map(p => p[1]), x = Math.min(...xs), y = Math.min(...ys), m = Math.max(Math.max(...xs) - x, Math.max(...ys) - y) || 1; return list.map(s => s.map(p => [(p[0] - x) / m, (p[1] - y) / m])); };
+  const A = norm(mine, strokes.flat()), B = norm(ref, ref.flat());
+  const cost = (a, b) => a.reduce((t, p, i) => t + Math.hypot(p[0] - b[i][0], p[1] - b[i][1]), 0), rev = s => [s[2], s[1], s[0]];
+  for (let i = 0; i < A.length; i++) {
+    const own = cost(A[i], B[i]), back = cost(rev(A[i]), B[i]);
+    if (own < .45) continue;
+    if (back < own * .5) return '第 ' + (i + 1) + ' 筆的方向相反了。';
+    const j = B.findIndex((b, j) => j !== i && Math.min(cost(A[i], b), cost(rev(A[i]), b)) < own * .5);
+    if (j >= 0) return '筆順不對：你先寫了第 ' + (j + 1) + ' 筆，這裡應該寫第 ' + (i + 1) + ' 筆。';
+  }
+  return '';
+}
+
 /* ================= 手寫板 ================= */
 class Pad {
-  constructor(el, guide) {
-    this.strokes = []; this.guide = guide; this.cv = document.createElement('canvas'); el.append(this.cv);
+  constructor(el, guide, numbers) {
+    this.strokes = []; this.numbers = numbers; this.guide = guide; this.cv = document.createElement('canvas'); el.append(this.cv);
     const n = Math.round(this.cv.clientWidth * Math.min(devicePixelRatio || 1, 2)) || 300; this.cv.width = this.cv.height = n; this.n = n;
     const at = e => { const r = this.cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
     let id = null;
@@ -311,13 +381,18 @@ class Pad {
   }
   undo() { this.strokes.pop(); this.paint(); }
   clear() { this.strokes = []; this.paint(); }
-  paint() { paintInk(this.cv, this.strokes, this.guide); }
+  paint() { paintInk(this.cv, this.strokes, this.guide, this.numbers); }
 }
-function paintInk(cv, strokes, guide) {
+function paintInk(cv, strokes, guide, numbers) {
   const g = cv.getContext('2d'), n = cv.width; g.clearRect(0, 0, n, n);
   g.strokeStyle = '#c9d3da'; g.lineWidth = 1; g.setLineDash([n / 40, n / 40]);
   g.beginPath(); g.moveTo(n / 2, 0); g.lineTo(n / 2, n); g.moveTo(0, n / 2); g.lineTo(n, n / 2); g.stroke(); g.setLineDash([]);
-  if (guide) { g.fillStyle = 'rgba(0,121,184,.28)'; g.font = '500 ' + n * .8 + 'px ' + getComputedStyle(document.documentElement).getPropertyValue('--jp'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(guide, n / 2, n / 2); }
+  if (guide) {
+    g.save(); g.scale(n / 109, n / 109); g.lineWidth = 7; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,121,184,.26)';
+    STROKES[guide].forEach(d => g.stroke(new Path2D(d)));
+    if (numbers) { g.fillStyle = '#c23a2b'; g.font = '700 8px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; strokeNumbers(guide).forEach(([x, y], i) => g.fillText(i + 1, x, y)); }
+    g.restore();
+  }
   g.strokeStyle = g.fillStyle = '#14212b'; g.lineWidth = n / 26; g.lineCap = g.lineJoin = 'round';
   for (const s of strokes) { g.beginPath(); g.moveTo(s[0][0] * n, s[0][1] * n); s.forEach(p => g.lineTo(p[0] * n, p[1] * n)); if (s.length === 1) g.lineTo(s[0][0] * n + .1, s[0][1] * n); g.stroke(); }
 }
@@ -399,9 +474,10 @@ function drawFix(q, a, ms) {
   } else if (!q.word) other = a.ink ? (ITEMS[a.got] ? a.got : null) : a.picked;
   if (key && other && other !== key) tips.push(tipFor(key, other));
   if (key && ORIGIN[key]) tips.push('字源：' + ja(key) + ' 來自漢字「' + ORIGIN[key] + '」。');
-  $('#zone').innerHTML = '<div class="fix"><div class="versus" ' + (mine ? '' : 'style="grid-template-columns:1fr"') + '>' + card('正解', right, q.answer, !!q.word) + mine + '</div>'
+  $('#zone').innerHTML = '<div class="fix"><div class="versus" ' + (mine ? '' : 'style="grid-template-columns:1fr"') + '>' + card('正解', a.ink || q.input === 'draw' ? '<div id="so"></div>' : right, q.answer, !!q.word) + mine + '</div>'
     + tips.filter(Boolean).map(t => '<p style="font-size:15px">' + t + '</p>').join('') + (q.word ? '<p class="muted">意思：' + q.word.m + '</p>' : '')
     + '<div class="row">' + (pending ? '<button id="fine">我寫對了</button>' : '') + (canSpeak() ? '<button id="say">🔊 再聽</button>' : '') + '</div><button class="go big" id="cont">繼續</button></div>';
+  if ($('#so')) { const so = new StrokeOrder($('#so'), [...right]); if (!calm) setTimeout(() => so.play(), 350); $('#so').onclick = () => so.play(); }
   if (a.ink) document.querySelectorAll('.versus canvas').forEach((c, i) => paintInk(c, a.ink[i]));
   on('#say', () => speak(q.say));
   on('#fine', () => { settle(q, { ok: true }, ms); nextQ(); });
@@ -472,7 +548,7 @@ function chart(script) {
   const cell = (k, small) => { const s = engine.overall(k); return '<button class="cell lv' + lv(s) + '" ' + (small ? '' : 'style="grid-column:' + (ITEMS[k].romaji === 'n' ? 3 : col[ITEMS[k].vowel]) + '"') + ' data-k="' + k + '" aria-label="' + k + ' ' + ITEMS[k].romaji + ' ' + LV[lv(s)] + '">' + ja(k) + '<small>' + ITEMS[k].romaji + '</small></button>'; };
   app.innerHTML = '<div class="top"><h1>教室</h1><button id="home">回首頁</button></div>'
     + '<div class="row"><button data-s="h" class="' + (script === 'h' ? 'go' : '') + '">平假名</button><button data-s="k" class="' + (script === 'k' ? 'go' : '') + '">片假名</button></div>'
-    + (canSpeak() ? '<p class="muted">點一個字看說明、聽發音、描寫；點右邊的 ▶ 聽整行。</p>' : '<p class="note">這支裝置沒有日文語音，所以聽不到發音。請到手機的語音／文字轉語音設定安裝日文。</p>')
+    + (canSpeak() ? '<p class="muted">點一個字看筆順、聽發音、描寫；點右邊的 ▶ 聽整行。</p>' : '<p class="note">這支裝置沒有日文語音，所以聽不到發音。請到手機的語音／文字轉語音設定安裝日文。</p>')
     + '<div>' + groups.map(g => '<h2>' + GROUPS[g].slice(4) + (db.set.scope.includes(g) ? '' : '（未加入練習）') + '</h2><div class="grid ' + (g.endsWith('yoon') ? 'g3' : '') + '">'
       + TABLE[g].map((row, i) => row.map(k => cell(k, g.endsWith('yoon'))).join('') + (canSpeak() ? '<button class="play" data-r="' + g + ',' + i + '" aria-label="播放這一行">▶</button>' : '')).join('') + '</div>').join('') + '</div>'
     + '<div><h2>顏色是你的熟練度</h2><div class="key" style="margin-bottom:12px">' + LV.map((n, i) => '<span class="lv' + i + '">' + n + '</span>').join('') + '</div>'
@@ -490,7 +566,8 @@ function lesson(k) {
   const look = mix.length ? mix.map(m => m[0]) : [...(Kana.CONF[k] || [])].sort((a, b) => !!tipFor(k, b) - !!tipFor(k, a)).slice(0, 3);
   const words = Kana.WORDS.filter(w => w.t.includes(k)).sort((a, b) => a.t.length - b.t.length).slice(0, 3), cs = [...k];
   dlg.innerHTML = '<div class="row"><button id="prev" ' + (at ? '' : 'disabled') + '>← ' + ja(list[at - 1] || '') + '</button><button id="next" ' + (at < list.length - 1 ? '' : 'disabled') + '>' + ja(list[at + 1] || '') + ' →</button><button id="close">關閉</button></div>'
-    + '<div class="faces" ' + (cs.length > 1 ? 'style="zoom:.62"' : '') + '><div class="huge" lang="ja">' + k + '</div><div class="huge mincho" lang="ja">' + k + '</div></div>'
+    + '<div id="so"></div><div class="row" style="margin-top:8px"><button id="soplay">▶ 筆順</button><button id="sostep">一筆一筆看</button></div>'
+    + '<div class="faces">' + ja(k) + ja(k, 'mincho') + '<small>印刷字形：黑體、明體</small></div>'
     + '<p style="text-align:center;font-size:20px"><b>' + it.romaji + '</b>' + (it.kind !== 'ext' ? '　' + (it.script === 'h' ? '片假名' : '平假名') + ' ' + ja(other) : '') + '</p>'
     + '<p class="muted" style="text-align:center">' + [ORIGIN[k] && '來自漢字「' + ORIGIN[k] + '」', cs.map(c => Recog.strokeCount(c)).join(' + ') + ' 畫'].filter(Boolean).join('，') + '</p>'
     + (canSpeak() ? '<div class="row" style="margin:12px 0"><button class="go" id="say">🔊 發音</button><button id="slow">慢速</button></div>' : '')
@@ -500,7 +577,9 @@ function lesson(k) {
     + '<div class="row"><button id="guide">隱藏底字</button><button id="clear">重寫</button><button id="judge">看看像不像</button></div><p id="verdict" class="muted" style="min-height:26px;margin-top:6px"></p>';
   if (!dlg.open) dlg.showModal();
   dlg.scrollTop = 0;
-  const pads = [...dlg.querySelectorAll('.pad')].map((el, i) => new Pad(el, cs[i]));
+  const so = new StrokeOrder($('#dlg #so'), cs); if (!calm) setTimeout(() => so.play(), 300);
+  on('#soplay', () => so.play()); on('#sostep', () => so.step());
+  const pads = [...dlg.querySelectorAll('.pad')].map((el, i) => new Pad(el, cs[i], true));
   if (soundOn()) speak(toKata(k));
   on('#say', () => speak(toKata(k))); on('#slow', () => speak(toKata(k), null, null, 0.5));
   on('[data-w]', b => speak(words[+b.dataset.w].w));
@@ -510,7 +589,8 @@ function lesson(k) {
   on('#judge', () => {
     if (pads.some(p => !p.strokes.length)) { $('#verdict').textContent = '先在格子裡寫寫看。'; return; }
     ready(); const r = pads.map((p, i) => Recog.check(p.strokes, cs[i])), bad = r.find(x => !x.ok);
-    $('#verdict').innerHTML = !bad ? '認得出來，寫對了。' : bad.got && !cs.includes(bad.got) ? '看起來比較像 ' + ja('<b>' + bad.got + '</b>') + '，再試一次。' : '還認不太出來，照著底字再寫一次。';
+    const advice = !bad && pads.map((p, i) => orderAdvice(cs[i], p.strokes)).find(Boolean);
+    $('#verdict').innerHTML = !bad ? (advice ? '字形對了，但' + advice : '字形和筆順都對。') : bad.got && !cs.includes(bad.got) ? '看起來比較像 ' + ja('<b>' + bad.got + '</b>') + '，再試一次。' : '還認不太出來，照著底字再寫一次。';
   });
 }
 
@@ -525,7 +605,7 @@ function settings() {
     <div><h2>學習紀錄</h2><p class="muted">紀錄只存在這支裝置。換手機前請先匯出。</p>
     <div class="row" style="margin-top:8px"><button id="exp">匯出</button><button id="imp">匯入</button><button id="diag2">重新診斷</button></div>
     <button class="link" id="wipe" style="color:var(--bad);margin-top:8px">清除所有紀錄</button><input type="file" id="file" accept=".json,application/json" hidden></div>
-    <p class="muted">版本 ${VERSION}</p>`;
+    <p class="muted">版本 ${VERSION}<br>筆順資料：<a href="https://kanjivg.tagaini.net" target="_blank" rel="noopener" style="color:inherit">KanjiVG</a>，© Ulrich Apel，<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener" style="color:inherit">CC BY-SA 3.0</a></p>`;
   on('#home', home); on('#diag2', () => start('diag'));
   document.querySelectorAll('[data-g]').forEach(c => c.addEventListener('change', () => {
     const v = [...document.querySelectorAll('[data-g]')].filter(x => x.checked).map(x => x.dataset.g);

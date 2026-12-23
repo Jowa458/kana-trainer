@@ -1,7 +1,7 @@
 /* 五十音通勤練習：離線快取。改了任何檔案就把版本號 +1，手機才會更新。 */
 const PREFIX = 'kana-trainer-';
-const CACHE = PREFIX + 'v2';
-const FILES = ['./', './index.html', './engine.js', './recog.js', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE = PREFIX + 'v3';
+const FILES = ['./', './index.html', './engine.js', './recog.js', './strokes.js', './manifest.json', './icon-192.png', './icon-512.png'];
 const fill = () => caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))));
 
 self.addEventListener('install', e => e.waitUntil(fill().then(() => self.skipWaiting())));
