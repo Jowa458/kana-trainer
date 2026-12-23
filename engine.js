@@ -252,6 +252,10 @@
   // 同音的 ぢ、づ、を 不考聽寫，聽不出是哪一個
   const DUP = new Set([...'ぢづをヂヅヲ', 'ウォ']);
 
+  /* 出題比例：答得快、答對但慢、答錯的字，各自被抽到的相對機率。最低也有 1，學會的字不會消失 */
+  const FOCUS = { even: [1, 2, 4], normal: [1, 4, 12], weak: [1, 6, 30] };
+  const FRESH = { few: 0.15, normal: 0.4, many: 0.7 };      // 還有沒考過的字時，新字占幾成
+
   /* ================= 引擎 ================= */
   const DAY = 86400000;
   class Engine {
@@ -263,9 +267,12 @@
       this.audio = opts.audio !== false;
       this.hear = opts.hear || 'draw';                        // 聽寫預設用手寫 draw 或打字 type
       this.draw = opts.draw !== false;                        // 關掉手寫時，默寫類題目不出
+      this.types = opts.types || null;                        // 智慧混合只出這些題型；null 為全部
+      this.focus = FOCUS[opts.focus] || FOCUS.normal;
+      this.fresh = FRESH[opts.fresh] || FRESH.normal;
       this.reset();
     }
-    reset() { this.recent = []; this.recentWords = []; this.retry = []; this.count = 0; this.wasRetry = false; }
+    reset() { this.recent = []; this.recentWords = []; this.retry = []; this.count = 0; this.since = 2; }
 
     keys() { return Object.keys(ITEMS).filter(k => this.scope.includes(ITEMS[k].group)); }
     words() {
@@ -284,13 +291,14 @@
       const v = Object.keys(SKILLS).map(s => this.strength(key, s)).filter(x => x !== null);
       return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
     }
-    /* 出題權重：越弱越高；熟的仍保留少量機會 */
-    weight(key, skill) {
-      const s = this.strength(key, skill);
-      const w = 0.04 + Math.pow(1 - (s === null ? 0.35 : s), 2);
+    /* 0 答得快（少出）、1 慢或不穩（適中）、2 最近一次答錯（多出）、null 沒考過。
+       久沒碰熟練度會衰退，答得快的字過一陣子會自己回到 1 */
+    tier(key, skill) {
       const st = this.stats[key] && this.stats[key][skill];
-      return st && st.miss ? w * 1.6 : w;                 // 最近一次答錯
+      if (!st) return null;
+      return st.miss ? 2 : !st.slow && this.strength(key, skill) >= 0.45 ? 0 : 1;
     }
+    weight(key, skill) { return this.focus[this.tier(key, skill) ?? 1]; }
     wordWeight(w, skill) {
       const ws = w.t.map(t => this.weight(t, skill));
       return 0.6 * Math.max(...ws) + 0.4 * ws.reduce((a, b) => a + b, 0) / ws.length;
@@ -301,6 +309,12 @@
       let r = this.rand() * tot;
       for (let i = 0; i < list.length; i++) { r -= ws[i]; if (r <= 0) return list[i]; }
       return list[list.length - 1];
+    }
+    /* 單字母：先決定出新字還是考過的字，考過的字才不會被大量新字淹沒 */
+    pickKey(pool, skill) {
+      const fresh = pool.filter(k => this.tier(k, skill) === null), seen = pool.filter(k => this.tier(k, skill) !== null);
+      const p = !seen.length ? 1 : !fresh.length ? 0 : Math.max(this.fresh, 1 - seen.length / 10);
+      return this.rand() < p ? fresh[Math.floor(this.rand() * fresh.length)] : this.pick(seen, k => this.weight(k, skill));
     }
     shuffle(a) {
       a = a.slice();
@@ -333,23 +347,23 @@
         if (tr.length) keys = tr;
       }
       const pairable = keys.filter(k => ITEMS[k].kind !== 'ext');   // 外來語音沒有平假名寫法
-      let types = Object.keys(mode.types).filter(t => (this.audio || !TYPES[t].audio) && (this.draw || !['recall', 'pair'].includes(t)) && (!TYPES[t].word || words.length >= 4)
+      let types = Object.keys(mode.types).filter(t => (modeId !== 'mix' || !this.types || this.types.includes(t)) && (this.audio || !TYPES[t].audio) && (this.draw || !['recall', 'pair'].includes(t)) && (!TYPES[t].word || words.length >= 4)
         && (t !== 'pair' || pairable.length));
       if (!types.length) types = ['read'];
 
-      // 1) 答錯的題目隔幾題後優先回來；不連續出，至少留一半給其他字
-      const ri = this.wasRetry ? -1 : this.retry.findIndex(r => r.due <= this.count && types.includes(r.type));
+      // 1) 答錯的題目隔幾題後優先回來；中間至少隔 2 題，留三分之二給其他字
+      const ri = this.since < 2 ? -1 : this.retry.findIndex(r => r.due <= this.count && types.includes(r.type));
       if (ri >= 0) {
         const r = this.retry.splice(ri, 1)[0];
-        const q = this.make(r.type, r.target); q.retry = r.stage; q.gap = r.gap; this.wasRetry = true;
+        const q = this.make(r.type, r.target); q.retry = r.stage; q.gap = r.gap; this.since = 0;
         this.remember(q); return q;
       }
-      this.wasRetry = false;
+      this.since++;
       // 2) 題型：弱的能力多出一點
       const type = this.pick(types, t => {
         const sk = TYPES[t].skill;
         const avg = keys.reduce((a, k) => a + this.weight(k, sk), 0) / keys.length;
-        return mode.types[t] * (0.35 + avg);
+        return mode.types[t] * (0.35 + avg / this.focus[2]);
       });
       // 3) 字／單字：依熟練度權重抽，避開剛出過的
       const sk = TYPES[type].skill;
@@ -359,7 +373,7 @@
         target = this.pick(pool.length ? pool : words, w => this.wordWeight(w, sk));
       } else {
         const base = type === 'pair' ? pairable : type === 'listen' ? keys.filter(k => !DUP.has(k)) : keys, pool = base.filter(k => !this.recent.includes(k));
-        target = this.pick(pool.length ? pool : base, k => this.weight(k, sk));
+        target = this.pickKey(pool.length ? pool : base, sk);
       }
       const q = this.make(type, target);
       this.remember(q); return q;
@@ -380,7 +394,7 @@
       else if (speed === 'fast') s += (1 - s) * 0.35 * scale;
       else if (speed === 'ok') s += (1 - s) * 0.18 * scale;
       else s += Math.max(0, 0.55 - s) * 0.3 * scale;         // 答對但很慢：最多只算半熟
-      st.s = s; st.n++; st.at = now; st.miss = ok ? 0 : 1;
+      st.s = s; st.n++; st.at = now; st.miss = ok ? 0 : 1; st.slow = ok && speed === 'slow' ? 1 : 0;
     }
     speedOf(q, ms) {
       if (ms == null) return 'ok';                            // 中途切出 App，時間不計
@@ -411,12 +425,13 @@
       });
       const again = (stage, gap) => {
         this.retry = this.retry.filter(r => r.type !== q.type || r.target !== q.target);
-        this.retry.push({ type: q.type, target: q.target, stage, gap, due: this.count + gap });
+        this.retry.push({ type: q.type, target: q.target, stage, gap, due: this.count + gap }); this.last = gap;
       };
+      this.last = null;
       if (ok && a.hint) again(1, 5);
       else if (!ok) again(1, q.gap && q.retry === 1 ? Math.min(q.gap * 2, 12) : 3);   // 連錯就把間隔拉長，免得卡在同幾個字
       else if (q.retry === 1) again(2, 8);
-      return { ok, speed, blame };
+      return { ok, speed, blame, again: this.last, tier: q.key ? this.tier(q.key, q.skill) : ok ? (speed === 'slow' ? 1 : 0) : 2 };
     }
 
     /* ---- 診斷：範圍內每個清音各認一次（沒選清音才測全部） ---- */
@@ -456,6 +471,6 @@
     }
   }
 
-  return { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, CONF, TRICKY, WORDS, TYPES, SKILLS, MODES, Engine,
+  return { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, CONF, TRICKY, WORDS, TYPES, SKILLS, MODES, FOCUS, FRESH, Engine,
     tokenize, romanize, tipFor, checkGlyph, checkWord, spellings, byRomaji, toKata, toHira };
 });

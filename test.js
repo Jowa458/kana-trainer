@@ -52,6 +52,33 @@ for (const mode of Object.keys(MODES)) for (const scope of [all, ['h_base'], ['k
   console.log(`弱點字平均出現 ${hard.toFixed(0)} 次，熟字 ${easy.toFixed(0)} 次（${(hard / easy).toFixed(1)} 倍）`);
   assert(hard > easy * 4); assert(e.keys().every(k => seen[k]), '熟字完全沒出現');
 }
+// 出題比例：快的少、慢的中、錯的多，而且快的一定還會出現；三種強度都要成立
+for (const focus of Object.keys(K.FOCUS)) {
+  const e = mk({}, { scope: ['h_base'], focus }), keys = e.keys(), wrongs = new Set(keys.slice(0, 4)), slows = new Set(keys.slice(4, 10)), seen = {}, N = 9000;
+  for (let i = 0; i < N; i++) {
+    const q = e.next('read'); if (i > 500) seen[q.key] = (seen[q.key] || 0) + 1;
+    e.grade(q, { ok: !wrongs.has(q.key), picked: null }, slows.has(q.key) ? 9000 : 900);
+  }
+  const avg = l => l.reduce((a, k) => a + (seen[k] || 0), 0) / l.length;
+  const bad = avg([...wrongs]), slow = avg([...slows]), quick = keys.slice(10), fast = avg(quick);
+  console.log(`出題比例 ${focus}：快 1、慢 ${(slow / fast).toFixed(1)}、錯 ${(bad / fast).toFixed(1)}；快的字平均每 ${(N / fast).toFixed(0)} 題出現一次`);
+  assert(slow > fast * 1.4 && bad > slow * 1.3); assert(quick.every(k => seen[k]));
+}
+// 還有很多新字沒考過時，剛答對的字也要會再出現
+{
+  let back = 0; const rounds = 200;
+  for (let n = 0; n < rounds; n++) {
+    const e = mk(), done = new Set();
+    for (let i = 0; i < 40; i++) { const q = e.next('read'); if (i >= 20 && done.has(q.key)) back++; e.grade(q, { ok: true }, 900); done.add(q.key); }
+  }
+  console.log(`全部答得快時，第二輪 20 題中平均 ${(back / rounds).toFixed(1)} 題是複習`);
+  assert(back / rounds > 6 && back / rounds < 16);
+}
+// 自選題型只影響智慧混合
+{
+  const e = mk({}, { types: ['recall', 'wread'] }), got = new Set(); for (let i = 0; i < 200; i++) got.add(e.next('mix').type);
+  assert.deepEqual([...got].sort(), ['recall', 'wread']); assert.equal(e.next('listen').type, 'listen');
+}
 // 答錯的題目第 3 題後回來；答對再於 8 題後複查
 {
   const e = mk(), q = e.next('read'); e.grade(q, wrong(q), 900);
