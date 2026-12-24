@@ -76,6 +76,7 @@
   .duo .main { animation:grow .22s ease-out; } .duo .main svg { border:2px solid var(--route); } .duo .main small { font-weight:700; color:var(--route); }
   .duo .mini { padding:0; border:0; background:none; min-height:0; } .duo .mini svg { opacity:.75; } .duo .mini small { color:var(--muted); text-decoration:underline; text-underline-offset:3px; } @keyframes grow { from { transform:scale(.7); opacity:.4; } }
   .cell.pair { font-size:19px; white-space:nowrap; } .cell.pair i { font-style:normal; color:var(--route); margin-left:3px; } .g3 .cell.pair { font-size:17px; } .g3 .cell.pair i { margin-left:6px; }
+  .vol { display:block; margin:14px 0; } .vol span { display:flex; justify-content:space-between; } .vol b { font-variant-numeric:tabular-nums; } .vol input { width:100%; height:36px; accent-color:var(--route); touch-action:pan-y; }
   #mute { min-height:36px; padding:4px 10px; font-size:15px; }
   .want { font-size:14px; color:var(--sign-muted); margin-bottom:4px; } .want b { font-size:16px; color:#fff; background:#14212b; border-radius:6px; padding:2px 10px; margin-left:6px; } .miss .want { display:none; }
   .kana50 { display:grid; grid-template-columns:repeat(10, 1fr); gap:5px 4px; margin-bottom:7px; } .kana50 button { min-height:44px; padding:0; font-size:20px; border-radius:7px; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
@@ -185,7 +186,7 @@
 <script src="audio.js"></script>
 <script>
 'use strict';
-const VERSION = 'v10';
+const VERSION = 'v11';
 const { ITEMS, TABLE, GROUPS, SPECIAL, ORIGIN, TYPES, SKILLS, MODES, Engine, tipFor, toKata, toHira, checkGlyph, checkWord, checkKana, LOOK, isSame, scriptTip } = Kana;
 const $ = s => document.querySelector(s), app = $('#app');
 const ja = (s, cls = '') => `<span lang="ja" class="${cls}">${s}</span>`;
@@ -193,7 +194,7 @@ const on = (sel, fn) => document.querySelectorAll(sel).forEach(el => el.addEvent
 
 /* ================= 存檔（只存在這支手機的瀏覽器裡） ================= */
 const LS = 'kana-trainer-v1';
-const DEF = { stats: {}, set: { scope: ['h_base', 'k_base', 'h_daku', 'k_daku'], sound: true, script: 'both', fx: true, focus: 'normal', fresh: 'normal', types: Object.keys(TYPES), draw: true, hear: 'draw', kb: 'screen', jkb: 'screen', fonts: true, len: 20 }, exams: [], day: '', today: 0, diag: false };
+const DEF = { stats: {}, set: { scope: ['h_base', 'k_base', 'h_daku', 'k_daku'], sound: true, vol: 100, fxVol: 100, script: 'both', fx: true, focus: 'normal', fresh: 'normal', types: Object.keys(TYPES), draw: true, hear: 'draw', kb: 'screen', jkb: 'screen', fonts: true, len: 20 }, exams: [], day: '', today: 0, diag: false };
 function clean(d) {                                 // 讀檔、匯入都走這裡，壞資料不進引擎
   const o = structuredClone(DEF);
   if (!d || typeof d !== 'object') return o;
@@ -216,6 +217,7 @@ function clean(d) {                                 // 讀檔、匯入都走這�
   if (typeof s.fonts === 'boolean') o.set.fonts = s.fonts;
   if (Number.isInteger(s.len) && s.len >= 5 && s.len <= 200) o.set.len = s.len;
   if (typeof s.fx === 'boolean') o.set.fx = s.fx;
+  for (const k of ['vol', 'fxVol']) if (Number.isInteger(s[k]) && s[k] >= 10 && s[k] <= 200) o.set[k] = s[k];
   if (Object.hasOwn(Kana.FOCUS, s.focus)) o.set.focus = s.focus;
   if (Object.hasOwn(Kana.FRESH, s.fresh)) o.set.fresh = s.fresh;
   if (Array.isArray(s.types)) { const v = s.types.filter(t => Object.hasOwn(TYPES, t)); if (v.length) o.set.types = v; }
@@ -240,12 +242,23 @@ addEventListener('pointerup', () => {
   if (player.src) return;
   player.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='; player.play().catch(() => {});
 }, { once: true, capture: true });
+const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+const decodeClip = async c => new OAC(1, 1, 24000).decodeAudioData(clipData.slice(c[0], c[0] + c[1]));
+/* 放大時把峰值壓圓，不會破音 */
+const gain = (d, g) => d.map(x => { const y = x * g, a = Math.abs(y); return a <= .7 ? y : Math.sign(y) * (.7 + .28 * Math.tanh((a - .7) / .28)); });
 function speak(text, onEnd, onFail, rate = 1) {
   const run = ++playRun, fail = () => { if (run === playRun && onFail) onFail(); };
   const go = () => {
     if (run !== playRun) return;
     const c = CLIPS[text]; if (!c) return fail();
-    player.src = clipUrl[text] = clipUrl[text] || URL.createObjectURL(new Blob([clipData.slice(c[0], c[0] + c[1])], { type: 'audio/mpeg' }));
+    const vol = db.set.vol, mp3 = () => clipUrl[text] = clipUrl[text] || URL.createObjectURL(new Blob([clipData.slice(c[0], c[0] + c[1])], { type: 'audio/mpeg' }));
+    if (vol === 100) return play(mp3());
+    const id = vol + text;
+    if (clipUrl[id]) return play(clipUrl[id]);
+    decodeClip(c).then(d => clipUrl[id] = toWav(gain(d.getChannelData(0), vol / 100), d.sampleRate), mp3).then(u => { if (run === playRun) play(u); });
+  };
+  const play = url => {
+    player.src = url;
     player.defaultPlaybackRate = player.playbackRate = rate;
     player.onended = () => { if (run === playRun && onEnd) onEnd(); };
     player.play().catch(e => { if (e.name !== 'AbortError') fail(); });
@@ -286,7 +299,7 @@ function home() {
   const r = skillAvg('r'), last = db.exams.at(-1);
   const grow = !db.set.scope.some(g => g.endsWith('yoon')) && r.seen > engine.keys().length * 0.8 && r.avg > 0.75;
   app.innerHTML = `
-    <div class="top"><h1>五十音通勤練習</h1><button id="snd" aria-pressed="${db.set.sound}">${db.set.sound ? '🔊 有聲' : '🔇 靜音'}</button></div>
+    <div class="top"><h1>五十音通勤練習</h1><button id="snd" aria-pressed="${db.set.sound}">${soundLabel()}</button></div>
     <div class="sign"><div class="face">
       ${weak.length ? `<div class="kana" lang="ja" style="font-size:40px;letter-spacing:.12em">${weak.join('')}</div><div class="sub">目前最弱的字，會優先出現</div>`
         : `<div class="kana" lang="ja" style="font-size:64px">あ ア</div><div class="sub">${r.seen ? '目前沒有明顯的弱點字' : '先測一輪，找出哪些字生疏了'}</div>`}
@@ -305,7 +318,7 @@ function home() {
     </div></div>
     <div class="row"><button id="exam">實戰檢定${last ? `（上次 ${pct(last.acc)}%）` : ''}</button><button id="set">設定</button></div>
     <p class="muted" style="text-align:center">版本 ${VERSION}</p>`;
-  on('#snd', () => { db.set.sound = !db.set.sound; save(); home(); });
+  on('#snd', soundPanel);
   on('#grow', () => { ['h', 'k'].forEach(s => { if (db.set.scope.includes(s + '_base')) db.set.scope.push(s + '_yoon'); }); save(); home(); });
   on('[data-h]', b => { db.set.hear = b.dataset.h; save(); home(); });
   on('[data-sc]', b => { setScript(b.dataset.sc); home(); });
@@ -351,14 +364,14 @@ function drawQ(q) {
     : q.type === 'recall' ? '<div class="kana" style="font-size:64px">' + q.prompt + '</div>'
     : '<div class="kana ' + (S.serif ? 'mincho' : '') + '" lang="ja" style="font-size:' + (T.word ? (len > 6 ? 34 : len > 4 ? 48 : 58) : q.input === 'draw' ? 72 : 104) + 'px">' + q.prompt + '</div>';
   const want = q.input === 'draw' || T.audio ? (q.word ? wordScript(q) : SCRIPT(q.write)) : '';
-  app.innerHTML = '<div class="top"><button class="link" id="quit">結束</button><span class="muted">' + q.name + (q.retry ? '・再試一次' : '') + '</span><button id="mute" aria-label="聲音開關">' + (db.set.sound ? '🔊' : '🔇 靜音中') + '</button></div>'
+  app.innerHTML = '<div class="top"><button class="link" id="quit">結束</button><span class="muted">' + q.name + (q.retry ? '・再試一次' : '') + '</span><button id="mute" aria-label="聲音與音量">' + soundLabel() + '</button></div>'
     + '<div class="sign" id="sign"><div class="face">' + (want ? '<div class="want">寫<b>' + want + '</b></div>' : '') + face + '<div id="ans">'
     + (T.audio || S.kind === 'exam' ? '' : '<button class="link" id="hint" style="color:var(--sign-muted)">🔊 聽發音</button>') + '</div></div><div class="band" id="sub" aria-live="polite"></div>'
     + '<div class="track dots" id="dots">' + dots() + '</div>'
     + '<div class="foot"><span>' + (S.prev ? '上一題 ' + S.prev : '&nbsp;') + '</span><span>' + (S.i + 1) + ' / ' + S.total + '</span></div></div>'
     + '<div class="spacer"></div><div id="zone"></div>';
   on('#quit', () => S.log.length && S.kind !== 'exam' ? finish(true) : home());
-  on('#mute', b => { db.set.sound = !db.set.sound; save(); if (S.kind === 'mix') engine.audio = db.set.sound; if (!db.set.sound) { speechStop(); fxPlayer.pause(); } else fx('ok'); b.textContent = db.set.sound ? '🔊' : '🔇 靜音中'; });
+  on('#mute', soundPanel);
   on('#again', () => speak(q.say));
   $('#sign').addEventListener('click', e => { if (!e.target.closest('button')) skip(); });
   on('#hint', () => {                                    // 想不起來可以先聽；讀音題聽了就等於看到答案，只算半熟
@@ -618,7 +631,7 @@ function judgeInk(q, cs, ink) {
 /* ================= 對答案 ================= */
 /* ================= 答題回饋 ================= */
 /* 音效在開啟時合成好，用和發音相同的方式播放，兩者才會一起有聲、一起沒聲。答對「叮咚」、答錯低沉兩聲 */
-const fxUrl = {}, fxPlayer = new Audio();
+const fxUrl = {}, fxRaw = {}, fxPlayer = new Audio();
 const TONES = {                                            // [頻率, 開始, 長度, 音量]
   fast: [[1319, 0, .16, .2], [1047, .11, .2, .2], [1568, .24, .38, .2]],
   ok: [[1319, 0, .18, .2], [1047, .14, .4, .2]],
@@ -644,9 +657,36 @@ function toWav(d, rate) {
   return URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
 }
 const fxReady = Promise.all(Object.keys(TONES).map(async k => {
-  const C = window.OfflineAudioContext || window.webkitOfflineAudioContext, end = Math.max(...TONES[k].map(t => t[1] + t[2])) + .05, c = new C(1, Math.ceil(end * 44100), 44100);
-  playTones(c, k); fxUrl[k] = toWav((await c.startRendering()).getChannelData(0), 44100);
-})).catch(() => {});
+  const end = Math.max(...TONES[k].map(t => t[1] + t[2])) + .05, c = new OAC(1, Math.ceil(end * 44100), 44100);
+  playTones(c, k); fxRaw[k] = (await c.startRendering()).getChannelData(0);
+})).then(fxLevel).catch(() => {});
+function fxLevel() { for (const k in fxRaw) { if (fxUrl[k]) URL.revokeObjectURL(fxUrl[k]); fxUrl[k] = toWav(gain(fxRaw[k], db.set.fxVol / 100), 44100); } }
+const soundLabel = () => db.set.sound ? '🔊 聲音' : '🔇 靜音中';
+function soundPanel() {
+  const dlg = $('#dlg'), quiz = $('#mute') ? S : null; stopTimer(); if (quiz && !quiz.done) quiz.paused = true;   // 調音量的時間不算進作答時間
+  const bar = (id, t, v) => '<label class="vol"><span>' + t + '<b id="' + id + 'n">' + v + '%</b></span><input type="range" id="' + id + '" min="10" max="200" step="10" value="' + v + '"></label>';
+  dlg.innerHTML = '<div class="top"><h1>聲音</h1><button id="close">完成</button></div><div class="seg wide" style="margin:14px 0"><button data-on="1">🔊 有聲</button><button data-on="0">🔇 靜音</button></div>'
+    + bar('vol', '發音', db.set.vol) + bar('fxv', '答對、答錯音效', db.set.fxVol)
+    + '<p class="muted">放開滑桿會試播。100% 是原本的音量，還是太小聲請先調大手機的媒體音量。</p>';
+  const paint = () => dlg.querySelectorAll('[data-on]').forEach(b => b.classList.toggle('go', (b.dataset.on === '1') === db.set.sound));
+  const open = () => { if (!db.set.sound) { db.set.sound = true; paint(); } };
+  paint();
+  dlg.querySelectorAll('[data-on]').forEach(b => b.onclick = () => { db.set.sound = b.dataset.on === '1'; save(); paint(); if (db.set.sound) speak('ありがとう'); else { speechStop(); fxPlayer.pause(); } });
+  const vol = $('#vol'), fv = $('#fxv');
+  vol.oninput = () => { $('#voln').textContent = vol.value + '%'; }; fv.oninput = () => { $('#fxvn').textContent = fv.value + '%'; };
+  vol.onchange = () => { open(); db.set.vol = +vol.value; save(); speak('ありがとう'); };
+  fv.onchange = () => { open(); db.set.fx = true; db.set.fxVol = +fv.value; save(); fxLevel(); fx('ok'); };
+  $('#dlg #close').onclick = () => dlg.close();
+  dlg.addEventListener('close', () => {
+    speechStop();
+    if (quiz ? S !== quiz || !$('#mute') : $('#mute')) return;   // 畫面已經換掉
+    if (!quiz) { if ($('#fx')) $('#fx').checked = db.set.fx; if ($('#snd')) home(); return; }
+    if (quiz.kind === 'mix') engine.audio = db.set.sound;
+    $('#mute').textContent = soundLabel();
+    if (quiz.done && quiz.skip) nextQ(); else if (document.body.classList.contains('native')) $('#native').focus({ preventScroll: true });
+  }, { once: true });
+  dlg.showModal();
+}
 function fx(kind) {
   if (!db.set.sound || !db.set.fx) return;
   if (kind === 'miss' && navigator.vibrate) navigator.vibrate([40, 60, 40]);
@@ -792,7 +832,7 @@ function examIntro() {
     <table style="border-collapse:collapse;width:100%;font-size:15px"><tr class="muted"><td>項目</td><td>正確率</td><td>反應時間</td></tr>
     ${[['認讀假名', '90%', '2 秒內開始作答'], ...(db.set.draw ? [['寫得出來', '80%', '不計']] : []), ['讀出單字', '85%', '每個假名 1.5 秒內'], ...(engine.audio ? [['聽得出來', '75%', '不計']] : [])]
       .map(r => `<tr><td style="padding:8px 0">${r[0]}</td><td>${r[1]} 以上</td><td>${r[2]}</td></tr>`).join('')}</table>
-    <p class="muted">${engine.audio ? '會播放聲音，請戴耳機；不方便的話先在首頁切成靜音。' : '目前靜音，不考聽力。'}題目均勻抽樣，不會因為你弱就多考。</p>
+    <p class="muted">${engine.audio ? '會播放聲音，請戴耳機；不方便的話先在首頁的「聲音」切成靜音。' : '目前靜音，不考聽力。'}題目均勻抽樣，不會因為你弱就多考。</p>
     <div class="spacer"></div><button class="go big" id="go">開始檢定</button><button id="home">回首頁</button>`;
   on('#go', () => start('exam')); on('#home', home);
 }
@@ -965,14 +1005,15 @@ function settings() {
     <label class="set"><span>打拼音用的鍵盤</span><select id="kb"><option value="screen">畫面上的鍵盤</option><option value="native">手機鍵盤</option></select></label>
     <p class="muted" style="padding:6px 0">接了實體鍵盤或用電腦時，兩種都能直接打，Enter 送出。</p>
     ${chk('id="fonts"', db.set.fonts, '隨機混入明體（招牌、書籍字形）')}
-    ${chk('id="fx"', db.set.fx, '答對、答錯音效')}<p class="muted" style="padding:6px 0">首頁切成靜音時，音效也會關掉。</p>
+    ${chk('id="fx"', db.set.fx, '答對、答錯音效')}<p class="muted" style="padding:6px 0">靜音時，音效也會關掉。</p>
+    <button id="volset" style="margin-bottom:8px">調整音量、靜音</button>
     <button id="setup">題數、題型、範圍請到「出題設定」</button></div>
     <div><h2>學習紀錄</h2><p class="muted">紀錄只存在這支裝置。換手機前請先匯出。</p>
     <div class="row" style="margin-top:8px"><button id="exp">匯出</button><button id="imp">匯入</button><button id="diag2">重新診斷</button></div>
     <button class="link" id="wipe" style="color:var(--bad);margin-top:8px">清除所有紀錄</button><input type="file" id="file" accept=".json,application/json" hidden></div>
     <p class="muted">版本 ${VERSION}<br>發音：<a href="https://voicevox.hiroshiba.jp" target="_blank" rel="noopener" style="color:inherit">VOICEVOX</a>:春日部つむぎ<br>筆順資料：<a href="https://kanjivg.tagaini.net" target="_blank" rel="noopener" style="color:inherit">KanjiVG</a>，© Ulrich Apel，<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener" style="color:inherit">CC BY-SA 3.0</a></p>`;
   on('#home', home); on('#diag2', () => start('diag'));
-  on('#setup', setup); $('#fx').addEventListener('change', e => { db.set.fx = e.target.checked; save(); if (db.set.fx) fx('ok'); });
+  on('#volset', soundPanel); on('#setup', setup); $('#fx').addEventListener('change', e => { db.set.fx = e.target.checked; save(); if (db.set.fx) fx('ok'); });
   $('#kb').value = db.set.kb; $('#kb').addEventListener('change', e => { db.set.kb = e.target.value; save(); });
   $('#draw').addEventListener('change', e => { db.set.draw = e.target.checked; save(); });
   $('#fonts').addEventListener('change', e => { db.set.fonts = e.target.checked; save(); });
